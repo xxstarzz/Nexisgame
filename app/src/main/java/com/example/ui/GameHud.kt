@@ -41,9 +41,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -107,7 +109,7 @@ fun GameHud(
             )
         }
 
-        // Floating virtual thumbstick indicator
+        // Floating virtual thumbstick indicator / fixed anchor / PC movement badge
         if (joyOrigin != null && joyKnob != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
@@ -125,6 +127,48 @@ fun GameHud(
                     color = Color.White.copy(alpha = 0.85f),
                     radius = 25.dp.toPx(),
                     center = joyKnob,
+                )
+            }
+        } else if (hud.controlMode == "mobile" && hud.joystickFixed) {
+            // Semi-transparent fixed stick anchor in bottom-left
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val anchor = Offset(72.dp.toPx(), size.height - 72.dp.toPx())
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.22f),
+                    radius = 52.dp.toPx(),
+                    center = anchor,
+                )
+                drawCircle(
+                    color = NexiCyan.copy(alpha = 0.35f),
+                    radius = 52.dp.toPx(),
+                    center = anchor,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.45f),
+                    radius = 22.dp.toPx(),
+                    center = anchor,
+                )
+            }
+        } else if (hud.controlMode == "pc" || hud.showKeyHints) {
+            // Subtle PC movement prompt in bottom-left
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Black.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 16.dp)
+            ) {
+                Text(
+                    text = "MOVE: [W][A][S][D] / ARROWS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF80D8FF)
+                    ),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
@@ -364,6 +408,7 @@ fun GameHud(
                     horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 8.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val showKeys = hud.controlMode == "pc" || hud.showKeyHints
                     AbilityCircleButton(
                         label = stringResource(R.string.action_dash),
                         icon = Icons.Rounded.DirectionsRun,
@@ -372,6 +417,7 @@ fun GameHud(
                         sizeDp = dashSize,
                         onClick = onDash,
                         tag = "dash_button",
+                        keyHint = if (showKeys) "SPACE" else null,
                     )
                     AbilityCircleButton(
                         label = hud.hero.abilityName,
@@ -381,6 +427,7 @@ fun GameHud(
                         sizeDp = slamSize,
                         onClick = onSlam,
                         tag = "slam_button",
+                        keyHint = if (showKeys) "E" else null,
                     )
                 }
             }
@@ -681,20 +728,42 @@ private fun HudActionIcons(
                 modifier = Modifier.size(20.dp),
             )
         }
-        IconButton(
-            onClick = onPause,
-            modifier = Modifier
-                .testTag("pause_button")
-                .clip(CircleShape)
-                .background(SurfacePlum.copy(alpha = 0.86f))
-                .border(1.5.dp, InkDark, CircleShape),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Pause,
-                contentDescription = stringResource(R.string.label_pause),
-                tint = CreamParchment,
-                modifier = Modifier.size(20.dp),
-            )
+        Box {
+            IconButton(
+                onClick = onPause,
+                modifier = Modifier
+                    .testTag("pause_button")
+                    .clip(CircleShape)
+                    .background(SurfacePlum.copy(alpha = 0.86f))
+                    .border(1.5.dp, InkDark, CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Pause,
+                    contentDescription = stringResource(R.string.label_pause),
+                    tint = CreamParchment,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (hud.controlMode == "pc" || hud.showKeyHints) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Color.Black.copy(alpha = 0.88f),
+                    border = BorderStroke(0.8.dp, Color(0xFF80D8FF).copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                ) {
+                    Text(
+                        text = "ESC",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF80D8FF)
+                        ),
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 0.5.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -785,6 +854,7 @@ private fun AbilityCircleButton(
     sizeDp: Int,
     onClick: () -> Unit,
     tag: String,
+    keyHint: String? = null,
 ) {
     val ready = cooldownRatio <= 0.01f
     Box(
@@ -833,6 +903,27 @@ private fun AbilityCircleButton(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
             )
+        }
+        if (keyHint != null) {
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = Color.Black.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.8f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(2.dp)
+            ) {
+                Text(
+                    text = keyHint,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF80D8FF)
+                    ),
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                )
+            }
         }
     }
 }

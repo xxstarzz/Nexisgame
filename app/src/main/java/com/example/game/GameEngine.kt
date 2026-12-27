@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -73,13 +74,21 @@ class GameEngine(
     var hitstopTimer = 0f
     var worldTime = 0f
 
-    // Input vector from virtual joystick (-1..1)
+    // Input vector from virtual joystick or PC keyboard (-1..1)
     var moveInputX = 0f
     var moveInputZ = 0f
+
+    // Platform & control settings
+    var controlMode = "mobile" // "mobile" or "pc"
+    var screenShakeEnabled = true
+    var showKeyHints = true
+    var joystickFixed = false
+    var autoAim = true
 
     // Wave & progression
     var wave = 1
     var waveTime = 60f
+    var waveSpawnWindowTimer = 0f
     var runElapsedTime = 0f
     var spawnTimer = 0.25f
     var bossSpawned = false
@@ -271,6 +280,7 @@ class GameEngine(
     var maxCombo = 0
     var comboTimer = 0f
     var rerollCost = 5
+    var silverBonusThisRun = 0
     var silverEarnedLastRun = 0
     var newRecord = false
     var runRecorded = false
@@ -312,10 +322,20 @@ class GameEngine(
         difficulty = Difficulty.fromId(rec.difficultyId)
         soundEngine.enabled = rec.soundEnabled
         soundEngine.musicEnabled = rec.musicEnabled
+        controlMode = rec.controlMode
+        screenShakeEnabled = rec.screenShakeEnabled
+        showKeyHints = rec.showKeyHints
+        joystickFixed = rec.joystickFixed
+        autoAim = rec.autoAim
         pushHudSnapshot()
     }
 
     fun selectHero(h: HeroType) {
+        if (h.name !in records.unlockedHeroes) {
+            showToast("Unlock ${h.displayName} for ${h.unlockCost} Silver!")
+            soundEngine.play(SoundEngine.Sfx.CLICK, 0.4f)
+            return
+        }
         hero = h
         soundEngine.play(SoundEngine.Sfx.PICKUP, 0.45f)
         pushHudSnapshot()
@@ -368,7 +388,7 @@ class GameEngine(
     }
 
     fun startNewRun(selectedHero: HeroType = hero) {
-        hero = selectedHero
+        hero = if (selectedHero.name in records.unlockedHeroes) selectedHero else HeroType.SPUD
         val base = hero.bonusStats
         stats = base.copy(
             maxHp = base.maxHp * (1f + records.metaHp * 0.08f),
@@ -416,6 +436,7 @@ class GameEngine(
         maxCombo = 0
         comboTimer = 0f
         rerollCost = 5
+        silverBonusThisRun = 0
         silverEarnedLastRun = 0
         newRecord = false
         runRecorded = false
@@ -446,7 +467,8 @@ class GameEngine(
         wave = waveNum
         waveTime = GameCatalog.waveDuration(waveNum)
         val newQuota = GameCatalog.waveSpawnCount(waveNum)
-        spawnTimer = 0.25f
+        waveSpawnWindowTimer = 30f
+        spawnTimer = 0.20f
         bossSpawned = false
         eliteWaveSpawned = false
         midEventTriggered = false
@@ -472,11 +494,10 @@ class GameEngine(
             spawnShrine()
         }
 
-        // Immediate opening burst so combat starts intensely (or reinforces remaining old-wave foes)
+        // Gentle opening scout so the full wave trickles out smoothly across 30 seconds
         val alive = enemies.count { !it.dead }
         val roomLeft = (maxActiveEnemies() - alive).coerceAtLeast(0)
-        val initialPack = (10 + (waveNum - 1).coerceAtMost(8)).coerceAtMost(wavePendingSpawns).coerceAtMost(roomLeft)
-        repeat(initialPack) {
+        if (wavePendingSpawns > 0 && roomLeft > 0) {
             spawnEnemy(GameCatalog.pickEnemyDef(waveNum, rng))
             wavePendingSpawns--
         }
@@ -648,140 +669,7 @@ class GameEngine(
         val aoe = effectiveAoe()
         val dmgMult = effectiveDmgMult()
         val kbMult = effectiveKnockback()
-        when (hero) {
-            HeroType.SPUD -> {
-                // BONK SLAM: heavy shockwave + 5 chain lightning bolts
-                val range = 4.5f * aoe
-                val dmg = 32f * dmgMult
-                val kb = 18f * kbMult
-                rings.add(ShockRing(playerX, playerZ, range, hero.abilityColorHex, 0.38f, 0.38f))
-                spawnParticles(playerX, 0.7f, playerZ, hero.abilityColorHex, 16)
-                shakeMag = max(shakeMag, 0.45f)
-                hitstopTimer = max(hitstopTimer, 0.025f)
-                soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.78f)
-                var linked = 0
-                for (e in enemies.toList()) {
-                    if (e.dead) continue
-                    if (hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
-                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
-                        if (linked < 5) {
-                            bolts.add(LightningBolt(playerX, playerZ, e.x, e.z, 0xFF38BDF8L))
-                            linked++
-                        }
-                    }
-                }
-                for (c in crates.toList()) {
-                    if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
-                }
-                addText(playerX, 2.3f, playerZ, if (linked >= 2) "BONK x$linked!" else "BONK SLAM!", 0xFFFFE066L, 20f)
-            }
-
-            HeroType.CALCIUM -> {
-                // BONE NOVA: 12-bone piercing ring + 1.5s speed surge
-                val dmg = 19f * dmgMult
-                val kb = 6f * kbMult
-                val count = 12
-                for (i in 0 until count) {
-                    val a = (i.toFloat() / count) * (2f * PI.toFloat()) + playerFacing
-                    projectiles.add(
-                        Projectile(
-                            playerX, playerZ, sin(a) * 18.5f, cos(a) * 18.5f,
-                            dmg, kb, false, 0xFFE2E8F0L, 12.0f * aoe, life = 1.05f
-                        )
-                    )
-                }
-                speedBoostTimer = 1.5f
-                rings.add(ShockRing(playerX, playerZ, 3.2f, 0xFFE2E8F0L, 0.28f, 0.28f))
-                spawnParticles(playerX, 0.9f, playerZ, 0xFFE2E8F0L, 12)
-                soundEngine.play(SoundEngine.Sfx.SHOTGUN, 0.65f)
-                shakeMag = max(shakeMag, 0.22f)
-                addText(playerX, 2.3f, playerZ, "BONE NOVA!", 0xFFE2E8F0L, 19f)
-            }
-
-            HeroType.MEGACHAD -> {
-                // AEGIS ROAR: +1 Shield (over-shield allowed), 8% heal, big knockback & brief invuln
-                val range = 5.2f * aoe
-                val dmg = 20f * dmgMult
-                val kb = 24f * kbMult
-                shield = min(stats.maxShield + 1, shield + 1)
-                val healAmt = stats.maxHp * 0.08f
-                playerHp = min(stats.maxHp, playerHp + healAmt)
-                hurtTimer = max(hurtTimer, 0.55f)
-                rings.add(ShockRing(playerX, playerZ, range, 0xFF38BDF8L, 0.45f, 0.45f))
-                spawnParticles(playerX, 0.9f, playerZ, 0xFF38BDF8L, 18)
-                shakeMag = max(shakeMag, 0.35f)
-                soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
-                for (e in enemies.toList()) {
-                    if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
-                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
-                    }
-                }
-                for (c in crates.toList()) {
-                    if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
-                }
-                addText(playerX, 2.3f, playerZ, "AEGIS +${healAmt.toInt()} HP!", 0xFF38BDF8L, 19f)
-            }
-
-            HeroType.FOX -> {
-                // FLURRY: 4 returning boomerangs fanned toward nearest enemies
-                val dmg = 24f * dmgMult
-                val kb = 8f * kbMult
-                val nearest = enemies.filter { !it.dead }
-                    .sortedBy { hypot(it.x - playerX, it.z - playerZ) }
-                    .take(4)
-                val baseAng = if (nearest.isNotEmpty()) {
-                    atan2(nearest.first().x - playerX, nearest.first().z - playerZ)
-                } else playerFacing
-                for (i in 0 until 4) {
-                    val a = if (i < nearest.size) {
-                        atan2(nearest[i].x - playerX, nearest[i].z - playerZ)
-                    } else {
-                        baseAng + (i * (PI.toFloat() / 2f))
-                    }
-                    projectiles.add(
-                        Projectile(
-                            playerX, playerZ, sin(a) * 16.5f, cos(a) * 16.5f,
-                            dmg, kb, false, 0xFFFB923CL, 11.5f * aoe, life = 3.0f, isBoomerang = true
-                        )
-                    )
-                }
-                hurtTimer = max(hurtTimer, 0.3f)
-                rings.add(ShockRing(playerX, playerZ, 2.6f, 0xFFFB923CL, 0.25f, 0.25f))
-                spawnParticles(playerX, 0.8f, playerZ, 0xFFFB923CL, 12)
-                soundEngine.play(SoundEngine.Sfx.DASH, 0.65f)
-                addText(playerX, 2.3f, playerZ, "FLURRY x4!", 0xFFFB923CL, 19f)
-            }
-
-            HeroType.AMOG -> {
-                // BLOOD DRAIN: crimson siphon tendrils hitting nearby foes & healing modestly
-                val range = 5.0f * aoe
-                val dmg = 28f * dmgMult
-                val kb = 10f * kbMult
-                rings.add(ShockRing(playerX, playerZ, range, 0xFFFF4D6DL, 0.42f, 0.42f))
-                spawnParticles(playerX, 0.8f, playerZ, 0xFFFF4D6DL, 16)
-                soundEngine.play(SoundEngine.Sfx.FIRE, 0.72f)
-                shakeMag = max(shakeMag, 0.3f)
-                var drained = 0
-                for (e in enemies.toList()) {
-                    if (e.dead) continue
-                    if (hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
-                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
-                        bolts.add(LightningBolt(e.x, e.z, playerX, playerZ, 0xFFFF4D6DL, 0.28f, 0.28f))
-                        drained++
-                    }
-                }
-                for (c in crates.toList()) {
-                    if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
-                }
-                val healAmt = (drained * 3.5f).coerceAtMost(stats.maxHp * 0.18f)
-                if (healAmt > 0f) playerHp = min(stats.maxHp, playerHp + healAmt)
-                addText(
-                    playerX, 2.3f, playerZ,
-                    if (healAmt > 0f) "SIPHON +${healAmt.toInt()} HP!" else "BLOOD NOVA!",
-                    0xFFFF4D6DL, 19f,
-                )
-            }
-        }
+        executeHeroAbility()
         if (hasRelic("sun_dial")) {
             val sunRange = 5.5f * aoe
             val sunDmg = (20f + wave * 6f) * dmgMult
@@ -874,6 +762,8 @@ class GameEngine(
         shopOffers = GameCatalog.generateShopOffers(
             weapons = weapons,
             ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            unlockedWeaponIds = records.unlockedWeapons,
+            unlockedRelicIds = records.unlockedRelics,
             itemPurchaseCounts = shopItemPurchases,
             weaponPurchaseCounts = weaponPurchases,
             wave = wave,
@@ -962,6 +852,8 @@ class GameEngine(
         shopOffers = GameCatalog.generateShopOffers(
             weapons = weapons,
             ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            unlockedWeaponIds = records.unlockedWeapons,
+            unlockedRelicIds = records.unlockedRelics,
             itemPurchaseCounts = shopItemPurchases,
             weaponPurchaseCounts = weaponPurchases,
             wave = wave,
@@ -1041,26 +933,28 @@ class GameEngine(
         updateShrine(dt)
         updateEffects(dt)
 
-        // Progressive wave-quota monster spawning (50 in Wave 1, scaling up each wave)
+        // Staggered wave spawning spread evenly across a 30-second window
+        if (waveSpawnWindowTimer > 0f) waveSpawnWindowTimer = (waveSpawnWindowTimer - dt).coerceAtLeast(0f)
         val aliveCount = enemies.count { !it.dead }
         if (wavePendingSpawns > 0) {
             spawnTimer -= dt
             if (spawnTimer <= 0f) {
-                val waveProg = currentWaveProgress()
-                val quotaScale = (GameCatalog.waveSpawnCount(wave) / 50f).coerceAtLeast(1f)
-                val intensity = (1f + (wave - 1) * 0.14f + waveProg * 0.35f) * difficulty.spawnMult
-                val baseRate = (0.72f / (intensity * 0.65f + quotaScale * 0.35f)).coerceAtLeast(0.18f)
-                spawnTimer = baseRate * (0.80f + rng.nextFloat() * 0.35f)
-
                 val maxEnemies = maxActiveEnemies()
                 val roomLeft = (maxEnemies - aliveCount).coerceAtLeast(0)
-                val packCount = (2 + (wave / 2) + if (wavePendingSpawns > 40) 1 else 0)
-                    .coerceAtMost(8)
+                val remainingWindow = waveSpawnWindowTimer.coerceAtLeast(0.5f)
+                val targetRate = (wavePendingSpawns / remainingWindow).coerceAtLeast(0.5f)
+                val packCount = ceil(targetRate * 0.45f).toInt()
+                    .coerceIn(1, 6)
                     .coerceAtMost(wavePendingSpawns)
                     .coerceAtMost(roomLeft)
-                repeat(packCount) {
-                    spawnEnemy(GameCatalog.pickEnemyDef(wave, rng))
-                    wavePendingSpawns--
+                if (packCount > 0) {
+                    repeat(packCount) {
+                        spawnEnemy(GameCatalog.pickEnemyDef(wave, rng))
+                        wavePendingSpawns--
+                    }
+                    spawnTimer = (packCount / targetRate).coerceIn(0.18f, 1.35f)
+                } else {
+                    spawnTimer = 0.25f
                 }
             }
         }
@@ -1259,7 +1153,7 @@ class GameEngine(
         if (runRecorded) return
         runRecorded = true
         soundEngine.isPlayingMusic = false
-        silverEarnedLastRun = ((wave * 4 + kills / 3 + level * 2) * difficulty.silverMult).toInt()
+        silverEarnedLastRun = ((wave * 4 + kills / 3 + level * 2) * difficulty.silverMult).toInt() + silverBonusThisRun
         if (wave > records.bestWave || kills > records.bestKills) newRecord = true
         records = records.copy(
             bestWave = max(records.bestWave, wave),
@@ -1319,6 +1213,11 @@ class GameEngine(
             rerollCost = rerollCost,
             soundEnabled = soundEngine.enabled,
             musicEnabled = soundEngine.musicEnabled,
+            controlMode = controlMode,
+            screenShakeEnabled = screenShakeEnabled,
+            showKeyHints = showKeyHints,
+            joystickFixed = joystickFixed,
+            autoAim = autoAim,
             toastMessage = toastMessage,
             silverEarnedLastRun = silverEarnedLastRun,
             newRecord = newRecord,

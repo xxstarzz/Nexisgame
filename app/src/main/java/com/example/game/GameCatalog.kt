@@ -158,36 +158,44 @@ object GameCatalog {
     )
 
     val allRelics = listOf(
-        RelicDef("phoenix", "Phoenix Feather", "Revive once at 35% HP + fire blast", Rarity.EPIC, 46, "phoenix", 0xFFFF6B35),
-        RelicDef("storm_heart", "Storm Heart", "Auto-zaps 3 foes every 6.5s", Rarity.RARE, 38, "bolt", 0xFF38BDF8),
-        RelicDef("frost_ring", "Frost Nova Ring", "Freezes nearby foes when hit", Rarity.RARE, 36, "snowflake", 0xFF7DD3FC),
-        RelicDef("thorns", "Thorns Carapace", "Reflects 110% DMG • +5% Armor", Rarity.UNCOMMON, 32, "shield", 0xFF4ADE80),
-        RelicDef("chalice", "Vampiric Chalice", "Heal 4% HP per 12 KOs • +3% Steal", Rarity.RARE, 38, "heart", 0xFFFF4D6D),
-        RelicDef("idol", "Coin Magnet Idol", "1.5x Magnet Range • +15% Gold", Rarity.UNCOMMON, 32, "magnet", 0xFFFDE047),
-        RelicDef("overclock", "Overclock Gear", "-12% Cooldowns • +8% Atk Spd", Rarity.RARE, 40, "speed", 0xFF22D3EE),
-        RelicDef("meteor_totem", "Meteor Totem", "Drops explosive meteor every 8s", Rarity.EPIC, 45, "fire", 0xFFFB923C),
-        RelicDef("titan_knuckle", "Titan Knuckle", "+22% KB • +12% Size • +10% DMG", Rarity.UNCOMMON, 36, "hammer", 0xFFC084FC),
-        RelicDef("clover", "Lucky Clover", "+18% Luck • +7% Crit Chance", Rarity.UNCOMMON, 34, "star", 0xFF84CC16),
-        RelicDef("hourglass", "Chrono Hourglass", "Dash freezes nearby foes briefly", Rarity.EPIC, 42, "hourglass", 0xFFA78BFA),
-        RelicDef("golden_crown", "Golden Crown", "+25% XP & Gold • Bonus Elite loot", Rarity.EPIC, 48, "crown", 0xFFFBBF24),
-        RelicDef("blood_fang", "Crimson Fang", "+25% Crit DMG • +10% vs Elites", Rarity.UNCOMMON, 34, "fang", 0xFFEF4444),
-        RelicDef("wind_anklet", "Gale Anklet", "+12% Move Spd • -14% Dash CD", Rarity.UNCOMMON, 32, "run", 0xFF34D399),
-        RelicDef("venom_vial", "Venom Vial", "Toxic cloud burst on KOs", Rarity.RARE, 38, "poison", 0xFF84CC16),
-        RelicDef("mirror_prism", "Mirror Prism", "15% chance hits chain lightning", Rarity.RARE, 40, "prism", 0xFFE879F9),
-        RelicDef("war_drum", "War Drum", "2s Frenzy per wave • +6% Atk Spd", Rarity.RARE, 38, "drum", 0xFFF59E0B),
-        RelicDef("aegis_core", "Aegis Core", "+1 Max Shield • Faster recharge", Rarity.EPIC, 46, "aegis", 0xFF60A5FA),
-        RelicDef("ember_boots", "Ember Boots", "Dash leaves burning fire blast", Rarity.UNCOMMON, 35, "ember", 0xFFF97316),
-        RelicDef("gravity_well", "Gravity Well", "Pulls & crushes foes every 9s", Rarity.EPIC, 44, "gravity", 0xFF8B5CF6),
-        RelicDef("scholar_tome", "Scholar's Tome", "+20% XP Gain • +12% Magnet", Rarity.RARE, 36, "book", 0xFF38BDF8),
-        RelicDef("medkit", "Field Medkit", "+25 Max HP • +1.5 HP/s Regen", Rarity.UNCOMMON, 34, "medkit", 0xFF2DD4BF),
-        RelicDef("golden_dice", "Loaded Dice", "+25% Luck • Bonus crate gold", Rarity.RARE, 38, "dice", 0xFFFACC15),
-        RelicDef("sun_dial", "Solar Sundial", "Solar wave on Slam • -10% Slam CD", Rarity.EPIC, 46, "sun", 0xFFFBBF24),
+        RelicDef("phoenix", "Phoenix Feather", "Revive once at 35% HP + fire blast", Rarity.EPIC, 46, "phoenix", 0xFFFF6B35, unlockCost = 70),
+        RelicDef("storm_heart", "Storm Heart", "Auto-zaps 3 foes every 6.5s", Rarity.RARE, 38, "bolt", 0xFF38BDF8, unlockCost = 45),
+        RelicDef("frost_ring", "Frost Nova Ring", "Freezes nearby foes when hit", Rarity.RARE, 36, "snowflake", 0xFF7DD3FC, unlockCost = 40),
+        RelicDef("thorns", "Thorns Carapace", "Reflects 110% DMG • +5% Armor", Rarity.UNCOMMON, 32, "shield", 0xFF4ADE80, unlockCost = 0),
+        RelicDef("chalice", "Vampiric Chalice", "Heal 4% HP per 12 KOs • +3% Steal", Rarity.RARE, 38, "heart", 0xFFFF4D6D, unlockCost = 45),
+        RelicDef("idol", "Coin Magnet Idol", "1.5x Magnet Range • +15% Gold", Rarity.UNCOMMON, 32, "magnet", 0xFFFDE047, unlockCost = 0),
+        RelicDef("overclock", "Overclock Gear", "-12% Cooldowns • +8% Atk Spd", Rarity.RARE, 40, "speed", 0xFF22D3EE, unlockCost = 50),
+        RelicDef("meteor_totem", "Meteor Totem", "Drops explosive meteor every 8s", Rarity.EPIC, 45, "fire", 0xFFFB923C, unlockCost = 65),
+        RelicDef("titan_knuckle", "Titan Knuckle", "+22% KB • +12% Size • +10% DMG", Rarity.UNCOMMON, 36, "hammer", 0xFFC084FC, unlockCost = 35),
+        RelicDef("clover", "Lucky Clover", "+18% Luck • +7% Crit Chance", Rarity.UNCOMMON, 34, "star", 0xFF84CC16, unlockCost = 0),
+        RelicDef("hourglass", "Chrono Hourglass", "Dash freezes nearby foes briefly", Rarity.EPIC, 42, "hourglass", 0xFFA78BFA, unlockCost = 60),
+        RelicDef("golden_crown", "Golden Crown", "+25% XP & Gold • Bonus Elite loot", Rarity.EPIC, 48, "crown", 0xFFFBBF24, unlockCost = 75),
+        RelicDef("blood_fang", "Crimson Fang", "+25% Crit DMG • +10% vs Elites", Rarity.UNCOMMON, 34, "fang", 0xFFEF4444, unlockCost = 30),
+        RelicDef("wind_anklet", "Gale Anklet", "+12% Move Spd • -14% Dash CD", Rarity.UNCOMMON, 32, "run", 0xFF34D399, unlockCost = 25),
+        RelicDef("venom_vial", "Venom Vial", "Toxic cloud burst on KOs", Rarity.RARE, 38, "poison", 0xFF84CC16, unlockCost = 40),
+        RelicDef("mirror_prism", "Mirror Prism", "15% chance hits chain lightning", Rarity.RARE, 40, "prism", 0xFFE879F9, unlockCost = 50),
+        RelicDef("war_drum", "War Drum", "2s Frenzy per wave • +6% Atk Spd", Rarity.RARE, 38, "drum", 0xFFF59E0B, unlockCost = 45),
+        RelicDef("aegis_core", "Aegis Core", "+1 Max Shield • Faster recharge", Rarity.EPIC, 46, "aegis", 0xFF60A5FA, unlockCost = 65),
+        RelicDef("ember_boots", "Ember Boots", "Dash leaves burning fire blast", Rarity.UNCOMMON, 35, "ember", 0xFFF97316, unlockCost = 30),
+        RelicDef("gravity_well", "Gravity Well", "Pulls & crushes foes every 9s", Rarity.EPIC, 44, "gravity", 0xFF8B5CF6, unlockCost = 65),
+        RelicDef("scholar_tome", "Scholar's Tome", "+20% XP Gain • +12% Magnet", Rarity.RARE, 36, "book", 0xFF38BDF8, unlockCost = 35),
+        RelicDef("medkit", "Field Medkit", "+25 Max HP • +1.5 HP/s Regen", Rarity.UNCOMMON, 34, "medkit", 0xFF2DD4BF, unlockCost = 30),
+        RelicDef("golden_dice", "Loaded Dice", "+25% Luck • Bonus crate gold", Rarity.RARE, 38, "dice", 0xFFFACC15, unlockCost = 40),
+        RelicDef("sun_dial", "Solar Sundial", "Solar wave on Slam • -10% Slam CD", Rarity.EPIC, 46, "sun", 0xFFFBBF24, unlockCost = 70),
     )
 
     fun pickEnemyDef(wave: Int, rng: Random): MonsterDef {
         val pool = allMonsters.filter { it.minWave <= wave }
-        val weighted = ArrayList<MonsterDef>(pool.size * 4)
-        for (e in pool) {
+        val rangedPool = pool.filter { it.ranged }
+        val meleePool = pool.filter { !it.ranged }
+        // Exact 1/5 (20%) chance for ranged attackers
+        val chosen = if (rangedPool.isNotEmpty() && (meleePool.isEmpty() || rng.nextFloat() < 0.20f)) {
+            rangedPool
+        } else {
+            meleePool
+        }
+        val weighted = ArrayList<MonsterDef>(chosen.size * 4)
+        for (e in chosen) {
             val tierBoost = if (wave >= 3) (e.minWave * 2).coerceAtMost(8) else 1
             val earlyFade = ((wave - e.minWave) / 2).coerceAtLeast(0)
             val w = (4 + tierBoost - earlyFade).coerceAtLeast(1)
@@ -209,6 +217,8 @@ object GameCatalog {
     fun generateShopOffers(
         weapons: List<WeaponInstance>,
         ownedRelicIds: Set<String>,
+        unlockedWeaponIds: Set<String>,
+        unlockedRelicIds: Set<String>,
         itemPurchaseCounts: Map<String, Int>,
         weaponPurchaseCounts: Map<WeaponType, Int>,
         wave: Int,
@@ -216,8 +226,11 @@ object GameCatalog {
         rng: Random,
     ): List<ShopOffer> {
         val offers = mutableListOf<ShopOffer>()
-        // 2 weapons (reduced chance to match owned weapon for slower tier progression)
-        val wPool = WeaponType.entries.shuffled(rng)
+        // 2 weapons from unlocked pool (plus already-equipped weapons for merging)
+        val unlockedPool = WeaponType.entries.filter {
+            it.name in unlockedWeaponIds || weapons.any { eq -> eq.type == it }
+        }.ifEmpty { listOf(WeaponType.BAT) }
+        val wPool = unlockedPool.shuffled(rng)
         val pickedTypes = mutableListOf<WeaponType>()
         if (weapons.isNotEmpty() && rng.nextFloat() < 0.38f) {
             pickedTypes.add(weapons.random(rng).type)
@@ -234,8 +247,8 @@ object GameCatalog {
             val price = scaledWeaponPrice(wt, rarity, boughtCount)
             offers.add(ShopOffer.WeaponOffer(nextOfferId(), wt, rarity, price, false, canMerge, boughtCount))
         }
-        // 1 unowned Relic per shop roll (chance for a 2nd starting at Wave 4)
-        val availableRelics = allRelics.filter { it.id !in ownedRelicIds }.shuffled(rng)
+        // 1 unlocked unowned Relic per shop roll (chance for a 2nd starting at Wave 4)
+        val availableRelics = allRelics.filter { it.id in unlockedRelicIds && it.id !in ownedRelicIds }.shuffled(rng)
         val relicSlots = if (wave >= 4 && availableRelics.size >= 2 && rng.nextFloat() < 0.35f) 2 else 1
         availableRelics.take(relicSlots).forEach { r ->
             offers.add(ShopOffer.RelicOffer(nextOfferId(), r, r.price, r.rarity, false))

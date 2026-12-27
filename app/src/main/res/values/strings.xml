@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Nexi\'s Playground</string>
-    <string name="tagline">8 BIOMES • 8 WEAPONS • 31 MONSTERS</string>
-    <string name="action_play">ENTER PLAYGROUND</string>
+    <string name="tagline">25 HEROES • 28 WEAPONS • 24 RELICS</string>
+    <string name="action_play">PLAY</string>
     <string name="action_retry">PLAY AGAIN</string>
     <string name="action_resume">RESUME</string>
     <string name="action_home">MENU</string>

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -713,6 +714,7 @@ fun PauseOverlay(
     onResume: () -> Unit,
     onRestart: () -> Unit,
     onHome: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     Box(
         modifier = Modifier
@@ -769,6 +771,16 @@ fun PauseOverlay(
                 shadowColor = LimeXpDark,
                 height = 50.dp,
                 tag = "resume_button",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ComicButton(
+                text = "SETTINGS (PC / MOBILE)",
+                onClick = onOpenSettings,
+                icon = Icons.Rounded.Settings,
+                containerColor = Color(0xFF1E3A8A),
+                shadowColor = Color(0xFF0F172A),
+                height = 50.dp,
+                tag = "pause_settings_button",
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

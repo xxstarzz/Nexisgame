@@ -156,29 +156,29 @@ object PlaygroundWorld {
     }
 
     val biomePads = listOf(
-        BiomePad("Lava Foundry", -58f, -58f, 52f, 52f, 0xFF4B1D1D, 0xFFFF6B35, "+14% DMG • Burns Foes", unlockWave = CORNER_UNLOCK_WAVE),
-        BiomePad("Frost Garden", 58f, -58f, 52f, 52f, 0xFF163349, 0xFF38BDF8, "Chills Foes -28% SPD", unlockWave = CORNER_UNLOCK_WAVE),
-        BiomePad("Neon Arcade", -58f, 58f, 52f, 52f, 0xFF2E1A47, 0xFFC084FC, "+14% ATK SPD • Fast CD", unlockWave = CORNER_UNLOCK_WAVE),
-        BiomePad("Mossy Ruins", 58f, 58f, 52f, 52f, 0xFF16382B, 0xFF2ED573, "+1.2 HP/s Regen", unlockWave = CORNER_UNLOCK_WAVE),
-        BiomePad("Crystal Cavern", -58f, 0f, 52f, 56f, 0xFF241C42, 0xFFEB59D9, "+12% Crit Chance"),
-        BiomePad("Desert Oasis", 58f, 0f, 52f, 56f, 0xFF5C4526, 0xFFFAC740, "+20% Gold & XP"),
-        BiomePad("North Citadel", 0f, -58f, 56f, 52f, 0xFF2E364D, 0xFFFAD152, "+12% Armor & +15% KB"),
-        BiomePad("Campfire Vault", 0f, 58f, 56f, 52f, 0xFF332921, 0xFFF59438, "+12% Speed & Magnet"),
+        BiomePad("Lava Foundry", -58f, -58f, 52f, 52f, 0xFF4B1D1D, 0xFFFF6B35, "+10% DMG • Burns Foes", unlockWave = CORNER_UNLOCK_WAVE),
+        BiomePad("Frost Garden", 58f, -58f, 52f, 52f, 0xFF163349, 0xFF38BDF8, "Chills Foes -26% SPD", unlockWave = CORNER_UNLOCK_WAVE),
+        BiomePad("Neon Arcade", -58f, 58f, 52f, 52f, 0xFF2E1A47, 0xFFC084FC, "+10% ATK SPD • -8% CD", unlockWave = CORNER_UNLOCK_WAVE),
+        BiomePad("Mossy Ruins", 58f, 58f, 52f, 52f, 0xFF16382B, 0xFF2ED573, "+1.0 HP/s Regen", unlockWave = CORNER_UNLOCK_WAVE),
+        BiomePad("Crystal Cavern", -58f, 0f, 52f, 56f, 0xFF241C42, 0xFFEB59D9, "+8% Crit Chance"),
+        BiomePad("Desert Oasis", 58f, 0f, 52f, 56f, 0xFF5C4526, 0xFFFAC740, "+15% Gold & XP"),
+        BiomePad("North Citadel", 0f, -58f, 56f, 52f, 0xFF2E364D, 0xFFFAD152, "+8% Armor & +12% KB"),
+        BiomePad("Campfire Vault", 0f, 58f, 56f, 52f, 0xFF332921, 0xFFF59438, "+8% Speed & +10% Magnet"),
     )
 
     private val frontierThemes = listOf(
-        BiomeTheme("Lava Foundry", 0xFF4B1D1D, 0xFFFF6B35, "+14% DMG • Burns Foes"),
-        BiomeTheme("Frost Garden", 0xFF163349, 0xFF38BDF8, "Chills Foes -28% SPD"),
-        BiomeTheme("Neon Arcade", 0xFF2E1A47, 0xFFC084FC, "+14% ATK SPD • Fast CD"),
-        BiomeTheme("Mossy Ruins", 0xFF16382B, 0xFF2ED573, "+1.2 HP/s Regen"),
-        BiomeTheme("Crystal Cavern", 0xFF241C42, 0xFFEB59D9, "+12% Crit Chance"),
-        BiomeTheme("Desert Oasis", 0xFF5C4526, 0xFFFAC740, "+20% Gold & XP"),
-        BiomeTheme("North Citadel", 0xFF2E364D, 0xFFFAD152, "+12% Armor & +15% KB"),
-        BiomeTheme("Campfire Vault", 0xFF332921, 0xFFF59438, "+12% Speed & Magnet"),
-        BiomeTheme("Void Rift", 0xFF1B1033, 0xFFA855F7, "+16% DMG • +8% Crit"),
-        BiomeTheme("Solar Dunes", 0xFF543310, 0xFFFBBF24, "+25% Gold • +10% Speed"),
-        BiomeTheme("Emerald Sanctum", 0xFF0E3A2F, 0xFF34D399, "+1.8 HP/s Regen • +8% Armor"),
-        BiomeTheme("Starlight Spire", 0xFF11264D, 0xFF60A5FA, "+25% XP • -12% CDs"),
+        BiomeTheme("Lava Foundry", 0xFF4B1D1D, 0xFFFF6B35, "+10% DMG • Burns Foes"),
+        BiomeTheme("Frost Garden", 0xFF163349, 0xFF38BDF8, "Chills Foes -26% SPD"),
+        BiomeTheme("Neon Arcade", 0xFF2E1A47, 0xFFC084FC, "+10% ATK SPD • -8% CD"),
+        BiomeTheme("Mossy Ruins", 0xFF16382B, 0xFF2ED573, "+1.0 HP/s Regen"),
+        BiomeTheme("Crystal Cavern", 0xFF241C42, 0xFFEB59D9, "+8% Crit Chance"),
+        BiomeTheme("Desert Oasis", 0xFF5C4526, 0xFFFAC740, "+15% Gold & XP"),
+        BiomeTheme("North Citadel", 0xFF2E364D, 0xFFFAD152, "+8% Armor & +12% KB"),
+        BiomeTheme("Campfire Vault", 0xFF332921, 0xFFF59438, "+8% Speed & +10% Magnet"),
+        BiomeTheme("Void Rift", 0xFF1B1033, 0xFFA855F7, "+12% DMG • +6% Crit"),
+        BiomeTheme("Solar Dunes", 0xFF543310, 0xFFFBBF24, "+20% Gold • +8% Speed"),
+        BiomeTheme("Emerald Sanctum", 0xFF0E3A2F, 0xFF34D399, "+1.4 HP/s Regen • +6% Armor"),
+        BiomeTheme("Starlight Spire", 0xFF11264D, 0xFF60A5FA, "+20% XP • -10% CDs"),
     )
 
     val roomCenters = listOf(

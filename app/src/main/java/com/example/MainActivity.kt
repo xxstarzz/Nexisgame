@@ -1,10 +1,12 @@
 package com.example
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,6 +39,7 @@ import com.example.ui.DraftOverlay
 import com.example.ui.EndRunOverlay
 import com.example.ui.GameHud
 import com.example.ui.PauseOverlay
+import com.example.ui.SettingsDialog
 import com.example.ui.ShopScreen
 import com.example.ui.TitleScreen
 import com.example.ui.theme.AmberGold
@@ -46,13 +49,95 @@ import com.example.ui.theme.NightPlum
 import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
+    private val vm: GameViewModel by viewModels()
+    private val pressedKeys = mutableSetOf<Int>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                NexisPlaygroundApp()
+                NexisPlaygroundApp(vm)
             }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event?.repeatCount == 0) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> {
+                    if (vm.hudState.value.screen == GameScreen.PLAYING) {
+                        vm.engine.triggerDash()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_ENTER -> {
+                    if (vm.hudState.value.screen == GameScreen.PLAYING) {
+                        vm.engine.triggerSlam()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_P -> {
+                    when (vm.hudState.value.screen) {
+                        GameScreen.PLAYING -> {
+                            vm.engine.pauseGame()
+                            return true
+                        }
+                        GameScreen.PAUSED -> {
+                            vm.engine.resumeGame()
+                            return true
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+
+        if (isMovementKey(keyCode)) {
+            pressedKeys.add(keyCode)
+            updateKeyboardMovement()
+            return true
+        }
+
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (isMovementKey(keyCode)) {
+            pressedKeys.remove(keyCode)
+            updateKeyboardMovement()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun isMovementKey(k: Int): Boolean = when (k) {
+        KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D,
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+        else -> false
+    }
+
+    private fun updateKeyboardMovement() {
+        if (vm.hudState.value.screen != GameScreen.PLAYING) {
+            vm.engine.moveInputX = 0f
+            vm.engine.moveInputZ = 0f
+            return
+        }
+        var x = 0f
+        var z = 0f
+        if (KeyEvent.KEYCODE_A in pressedKeys || KeyEvent.KEYCODE_DPAD_LEFT in pressedKeys) x -= 1f
+        if (KeyEvent.KEYCODE_D in pressedKeys || KeyEvent.KEYCODE_DPAD_RIGHT in pressedKeys) x += 1f
+        if (KeyEvent.KEYCODE_W in pressedKeys || KeyEvent.KEYCODE_DPAD_UP in pressedKeys) z -= 1f
+        if (KeyEvent.KEYCODE_S in pressedKeys || KeyEvent.KEYCODE_DPAD_DOWN in pressedKeys) z += 1f
+
+        if (x != 0f && z != 0f) {
+            val inv = 0.70710678f
+            vm.engine.moveInputX = x * inv
+            vm.engine.moveInputZ = z * inv
+        } else {
+            vm.engine.moveInputX = x
+            vm.engine.moveInputZ = z
         }
     }
 }
@@ -68,6 +153,7 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
     var frameTick by remember { mutableLongStateOf(0L) }
     var joyOrigin by remember { mutableStateOf<Offset?>(null) }
     var joyKnob by remember { mutableStateOf<Offset?>(null) }
+    var showPauseSettingsDialog by remember { mutableStateOf(false) }
 
     // Pause automatically when app moves to background
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -196,11 +282,19 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                     soundEnabled = hud.soundEnabled,
                     musicEnabled = hud.musicEnabled,
                     onSelectHero = { engine.selectHero(it) },
+                    onUnlockHero = { vm.unlockHero(it) },
+                    onUnlockWeapon = { vm.unlockWeapon(it) },
+                    onUnlockRelic = { vm.unlockRelic(it) },
                     onSelectDifficulty = { vm.selectDifficulty(it) },
                     onBuyMetaUpgrade = { vm.buyMetaUpgrade(it) },
                     onPlay = { engine.startNewRun(hud.hero) },
                     onToggleSound = { vm.toggleSound() },
                     onToggleMusic = { vm.toggleMusic() },
+                    onSetControlMode = { vm.setControlMode(it) },
+                    onSetScreenShake = { vm.setScreenShakeEnabled(it) },
+                    onSetShowKeyHints = { vm.setShowKeyHints(it) },
+                    onSetJoystickFixed = { vm.setJoystickFixed(it) },
+                    onSetAutoAim = { vm.setAutoAim(it) },
                 )
             }
 
@@ -240,6 +334,7 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                     onResume = { engine.resumeGame() },
                     onRestart = { engine.startNewRun(hud.hero) },
                     onHome = { engine.returnToTitle() },
+                    onOpenSettings = { showPauseSettingsDialog = true },
                 )
             }
 
@@ -252,6 +347,28 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
             }
 
             GameScreen.PLAYING -> Unit
+        }
+
+        if (showPauseSettingsDialog) {
+            SettingsDialog(
+                controlMode = records.controlMode,
+                screenShakeEnabled = records.screenShakeEnabled,
+                showKeyHints = records.showKeyHints,
+                joystickFixed = records.joystickFixed,
+                autoAim = records.autoAim,
+                soundEnabled = hud.soundEnabled,
+                musicEnabled = hud.musicEnabled,
+                difficulty = hud.difficulty,
+                onSetControlMode = { vm.setControlMode(it) },
+                onSetScreenShake = { vm.setScreenShakeEnabled(it) },
+                onSetShowKeyHints = { vm.setShowKeyHints(it) },
+                onSetJoystickFixed = { vm.setJoystickFixed(it) },
+                onSetAutoAim = { vm.setAutoAim(it) },
+                onToggleSound = { vm.toggleSound() },
+                onToggleMusic = { vm.toggleMusic() },
+                onSelectDifficulty = { vm.selectDifficulty(it) },
+                onDismiss = { showPauseSettingsDialog = false }
+            )
         }
     }
 }

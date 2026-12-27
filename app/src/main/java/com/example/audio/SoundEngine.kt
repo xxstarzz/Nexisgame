@@ -1,8 +1,5 @@
 package com.example.audio
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,9 +8,45 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Procedural retro-arcade SFX & multi-track chiptune music engine using AudioTrack.
+ * Platform-agnostic PCM16 mono audio output sink.
  */
-class SoundEngine {
+interface PcmAudioSink {
+    fun write(samples: ShortArray): Int
+    fun release()
+    fun setVolume(volume: Float) {}
+    fun play() {}
+    fun pause() {}
+    fun flush() {}
+}
+
+/**
+ * Creates streaming music and one-shot SFX sinks for the active platform.
+ */
+interface PcmAudioSinkFactory {
+    fun createMusicSink(sampleRate: Int): PcmAudioSink?
+    fun createSfxSink(sampleRate: Int, sampleCount: Int): PcmAudioSink?
+}
+
+/**
+ * Silent fallback sink used on headless hosts and pure JVM unit tests.
+ */
+object NoOpPcmAudioSinkFactory : PcmAudioSinkFactory {
+    override fun createMusicSink(sampleRate: Int): PcmAudioSink? = null
+    override fun createSfxSink(sampleRate: Int, sampleCount: Int): PcmAudioSink? = null
+}
+
+/**
+ * Pure-Kotlin procedural retro-arcade SFX & multi-track chiptune music engine.
+ * Platform audio backends (Android AudioTrack / Desktop SourceDataLine) plug in via [PcmAudioSinkFactory].
+ */
+class SoundEngine(
+    private val sinkFactory: PcmAudioSinkFactory? = null,
+) {
+    companion object {
+        @Volatile
+        var defaultSinkFactory: PcmAudioSinkFactory = NoOpPcmAudioSinkFactory
+    }
+
     enum class Sfx {
         BONK,
         MEGABONK,
@@ -44,7 +77,9 @@ class SoundEngine {
         private set
 
     private val sampleRate = 22050
-    private val executor = Executors.newFixedThreadPool(3)
+    private val executor = Executors.newFixedThreadPool(3) { r ->
+        Thread(r, "nexi-sfx-worker").apply { isDaemon = true }
+    }
     private val released = AtomicBoolean(false)
 
     // Music rotation state
@@ -79,6 +114,8 @@ class SoundEngine {
         isDaemon = true
         start()
     }
+
+    private fun resolveFactory(): PcmAudioSinkFactory = sinkFactory ?: defaultSinkFactory
 
     fun onWaveStarted(waveNum: Int) {
         isShopMode = false
@@ -130,13 +167,8 @@ class SoundEngine {
     }
 
     private fun runMusicLoop() {
-        val minBuf = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        ).coerceAtLeast(4096)
-
-        var track: AudioTrack? = null
+        var sink: PcmAudioSink? = null
+        var sinkFactoryUsed: PcmAudioSinkFactory? = null
         var lastPlayingTrackId = ""
         var wasPlaying = false
 
@@ -146,8 +178,8 @@ class SoundEngine {
                 if (!shouldPlay) {
                     if (wasPlaying) {
                         runCatching {
-                            track?.pause()
-                            track?.flush()
+                            sink?.pause()
+                            sink?.flush()
                         }
                         wasPlaying = false
                     }
@@ -159,28 +191,18 @@ class SoundEngine {
                     continue
                 }
 
-                if (track == null) {
-                    track = runCatching {
-                        AudioTrack.Builder()
-                            .setAudioAttributes(
-                                AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_GAME)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                    .build()
-                            )
-                            .setAudioFormat(
-                                AudioFormat.Builder()
-                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                    .setSampleRate(sampleRate)
-                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                                    .build()
-                            )
-                            .setBufferSizeInBytes(minBuf * 2)
-                            .setTransferMode(AudioTrack.MODE_STREAM)
-                            .build()
-                    }.getOrNull()
-                    if (track == null) {
-                        try { Thread.sleep(250L) } catch (_: InterruptedException) { break }
+                val factory = resolveFactory()
+                if (sink == null || sinkFactoryUsed !== factory) {
+                    runCatching { sink?.release() }
+                    sink = runCatching { factory.createMusicSink(sampleRate) }.getOrNull()
+                    sinkFactoryUsed = factory
+                    wasPlaying = false
+                    if (sink == null) {
+                        try {
+                            Thread.sleep(250L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
                         continue
                     }
                 }
@@ -194,18 +216,22 @@ class SoundEngine {
                 }
 
                 val vol = if (target.isShop) 0.25f else if (target.isBoss) 0.36f else 0.34f
-                runCatching { track.setVolume(vol) }
+                runCatching { sink.setVolume(vol) }
 
                 if (!wasPlaying) {
-                    runCatching { track.play() }
+                    runCatching { sink.play() }
                     wasPlaying = true
                 }
 
                 val steps = getRenderedSteps(target)
                 val pcm = steps[stepIdx % steps.size]
-                val written = runCatching { track.write(pcm, 0, pcm.size) }.getOrDefault(-1)
+                val written = runCatching { sink.write(pcm) }.getOrDefault(-1)
                 if (written < 0) {
-                    try { Thread.sleep(100L) } catch (_: InterruptedException) { break }
+                    try {
+                        Thread.sleep(100L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
                     continue
                 }
 
@@ -226,14 +252,13 @@ class SoundEngine {
             }
         } finally {
             runCatching {
-                track?.stop()
-                track?.release()
+                sink?.release()
             }
         }
     }
 
     fun play(sfx: Sfx, volume: Float = 0.55f) {
-        if (!enabled) return
+        if (!enabled || released.get()) return
         val now = System.currentTimeMillis()
         val cooldown = minCooldownMs[sfx] ?: 35L
         synchronized(lastPlayedMs) {
@@ -241,41 +266,28 @@ class SoundEngine {
             if (now - prev < cooldown) return
             lastPlayedMs[sfx] = now
         }
-        executor.execute {
-            val pcm = cache[sfx] ?: return@execute
-            playRaw(pcm, volume)
+        runCatching {
+            executor.execute {
+                val pcm = cache[sfx] ?: return@execute
+                playRaw(pcm, volume)
+            }
         }
     }
 
     private fun playRaw(pcm: ShortArray, volume: Float) {
-        runCatching {
-            val bufferBytes = pcm.size * 2
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(bufferBytes.coerceAtLeast(
-                    AudioTrack.getMinBufferSize(
-                        sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
-                    )
-                ))
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-            track.write(pcm, 0, pcm.size)
-            track.setVolume(volume.coerceIn(0f, 1f))
-            track.play()
-            Thread.sleep((pcm.size * 1000L / sampleRate) + 35L)
-            track.release()
+        val factory = resolveFactory()
+        val sink = runCatching { factory.createSfxSink(sampleRate, pcm.size) }.getOrNull() ?: return
+        try {
+            runCatching {
+                sink.setVolume(volume.coerceIn(0f, 1f))
+                val written = sink.write(pcm)
+                if (written > 0) {
+                    sink.play()
+                    Thread.sleep((pcm.size * 1000L / sampleRate) + 35L)
+                }
+            }
+        } finally {
+            runCatching { sink.release() }
         }
     }
 

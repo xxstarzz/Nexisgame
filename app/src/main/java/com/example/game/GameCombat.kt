@@ -399,6 +399,339 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
             }
             soundEngine.play(SoundEngine.Sfx.SHOOT, 0.25f)
         }
+
+        WeaponType.SPEAR -> {
+            val offsets = if (isEvo) listOf(-0.16f, 0f, 0.16f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, life = 1.0f, pierces = true)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.65f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.SHOOT, 0.42f)
+        }
+
+        WeaponType.FROST_STAFF -> {
+            val offsets = if (isEvo) listOf(-0.20f, 0f, 0.20f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, chills = true, pierces = isEvo)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.68f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.ZAP, 0.36f)
+        }
+
+        WeaponType.SCYTHE -> {
+            val arc = if (isEvo) PI.toFloat() else 1.75f
+            var hitAny = false
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                val d = hypot(e.x - playerX, e.z - playerZ)
+                if (d > range + e.def.radius) continue
+                val ang = atan2(e.x - playerX, e.z - playerZ)
+                if (isEvo || abs(normAngle(ang - aim)) < arc) {
+                    hitEnemy(e, dmg, kb, ang)
+                    hitAny = true
+                }
+            }
+            for (c in crates.toList()) {
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) {
+                    damageCrate(c, dmg); hitAny = true
+                }
+            }
+            rings.add(ShockRing(playerX + sin(aim) * 1.1f, playerZ + cos(aim) * 1.1f, range * 0.72f, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.28f, 0.28f))
+            if (hitAny) {
+                playerAttackTimer = max(playerAttackTimer, 0.85f)
+                playerAttackAngle = aim
+                soundEngine.play(SoundEngine.Sfx.BONK, 0.56f)
+            }
+        }
+
+        WeaponType.CHAKRAM -> {
+            val offsets = if (isEvo) listOf(-0.36f, -0.12f, 0.12f, 0.36f) else listOf(-0.20f, 0.20f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, life = 2.8f, isBoomerang = true, burns = isEvo)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.72f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.SHOOT, 0.40f)
+        }
+
+        WeaponType.CROSSBOW -> {
+            val offsets = if (isEvo) listOf(-0.18f, -0.09f, 0f, 0.09f, 0.18f) else listOf(-0.10f, 0f, 0.10f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, pierces = isEvo)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.62f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.SHOOT, 0.38f)
+        }
+
+        WeaponType.HAMMER -> {
+            rings.add(ShockRing(playerX, playerZ, range, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.36f, 0.36f))
+            var linked = 0
+            val boltCap = if (isEvo) 6 else 3
+            for (e in enemies.toList()) {
+                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
+                    hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                    if (linked < boltCap) {
+                        bolts.add(LightningBolt(playerX, playerZ, e.x, e.z, 0xFFFDE047L))
+                        linked++
+                    }
+                }
+            }
+            for (c in crates.toList()) {
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.90f)
+            playerAttackAngle = aim
+            shakeMag = max(shakeMag, 0.22f)
+            soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.62f)
+        }
+
+        WeaponType.POISON_FLASK -> {
+            val offsets = if (isEvo) listOf(-0.24f, 0f, 0.24f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, isFireball = true, burns = true)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.72f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.FIRE, 0.38f)
+        }
+
+        WeaponType.DAGGER -> {
+            var hitAny = false
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                val d = hypot(e.x - playerX, e.z - playerZ)
+                if (d > range + e.def.radius) continue
+                val ang = atan2(e.x - playerX, e.z - playerZ)
+                if (isEvo || abs(normAngle(ang - aim)) < 1.35f) {
+                    hitEnemy(e, dmg * if (rng.nextFloat() < 0.22f) 1.5f else 1f, kb, ang)
+                    hitAny = true
+                }
+            }
+            for (c in crates.toList()) {
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) {
+                    damageCrate(c, dmg); hitAny = true
+                }
+            }
+            if (hitAny) {
+                playerAttackTimer = max(playerAttackTimer, 0.45f)
+                playerAttackAngle = aim
+                soundEngine.play(SoundEngine.Sfx.SHOOT, 0.32f)
+            }
+        }
+
+        WeaponType.LASER_BEAM -> {
+            val offsets = if (isEvo) listOf(-0.18f, 0f, 0.18f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                bolts.add(LightningBolt(playerX, playerZ, playerX + sin(a) * range, playerZ + cos(a) * range, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.24f, 0.24f))
+                for (e in enemies.toList()) {
+                    if (e.dead) continue
+                    val d = hypot(e.x - playerX, e.z - playerZ)
+                    if (d <= range && abs(normAngle(atan2(e.x - playerX, e.z - playerZ) - a)) < 0.20f) {
+                        hitEnemy(e, dmg, kb, a)
+                    }
+                }
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.72f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.ZAP, 0.48f)
+        }
+
+        WeaponType.METEOR_ROD -> {
+            val strikes = if (isEvo) 3 else 1
+            val targets = enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(strikes)
+            for (i in 0 until strikes) {
+                val tx = if (i < targets.size) targets[i].x else playerX + sin(aim + i * 1.4f) * 5.0f
+                val tz = if (i < targets.size) targets[i].z else playerZ + cos(aim + i * 1.4f) * 5.0f
+                val r = 4.0f * effectiveAoe()
+                rings.add(ShockRing(tx, tz, r, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.44f, 0.44f))
+                spawnParticles(tx, 1.1f, tz, 0xFFFEF08AL, 12)
+                for (e in enemies.toList()) {
+                    if (!e.dead && hypot(e.x - tx, e.z - tz) < r + e.def.radius) {
+                        hitEnemy(e, dmg, kb, atan2(e.x - tx, e.z - tz))
+                    }
+                }
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.85f)
+            playerAttackAngle = aim
+            shakeMag = max(shakeMag, 0.24f)
+            soundEngine.play(SoundEngine.Sfx.FIRE, 0.56f)
+        }
+
+        WeaponType.WHIP -> {
+            val ex = playerX + sin(aim) * range
+            val ez = playerZ + cos(aim) * range
+            bolts.add(LightningBolt(playerX, playerZ, ex, ez, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.22f, 0.22f))
+            if (isEvo) {
+                bolts.add(LightningBolt(playerX, playerZ, playerX - sin(aim) * range, playerZ - cos(aim) * range, def.accentHex, 0.22f, 0.22f))
+            }
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                val d = hypot(e.x - playerX, e.z - playerZ)
+                val diff = abs(normAngle(atan2(e.x - playerX, e.z - playerZ) - aim))
+                if (d <= range + e.def.radius && (diff < 0.34f || (isEvo && diff > PI.toFloat() - 0.34f))) {
+                    hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                    e.burnTimer = max(e.burnTimer, 2.2f)
+                }
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.65f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.FIRE, 0.42f)
+        }
+
+        WeaponType.SHURIKEN -> {
+            val halfSpan = if (isEvo) 2 else 1
+            for (i in -halfSpan..halfSpan) {
+                val a = aim + i * 0.22f
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, pierces = isEvo)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.56f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.SHOOT, 0.36f)
+        }
+
+        WeaponType.SHIELD_BASH -> {
+            rings.add(ShockRing(playerX, playerZ, range, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.32f, 0.32f))
+            for (e in enemies.toList()) {
+                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
+                    hitEnemy(e, dmg, kb * (if (isEvo) 1.35f else 1f), atan2(e.x - playerX, e.z - playerZ))
+                }
+            }
+            for (c in crates.toList()) {
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.72f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.BONK, 0.58f)
+        }
+
+        WeaponType.CANNON -> {
+            val offsets = if (isEvo) listOf(-0.20f, 0.20f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, isFireball = true)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.90f)
+            playerAttackAngle = aim
+            shakeMag = max(shakeMag, 0.24f)
+            soundEngine.play(SoundEngine.Sfx.FIRE, 0.56f)
+        }
+
+        WeaponType.KATANA -> {
+            val offsets = if (isEvo) listOf(-0.24f, 0f, 0.24f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * 21f, cos(a) * 21f, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range * 1.9f, life = 0.55f, pierces = true)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.62f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.BONK, 0.44f)
+        }
+
+        WeaponType.SOLAR_ORB -> {
+            rings.add(ShockRing(playerX, playerZ, range, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.38f, 0.38f))
+            for (e in enemies.toList()) {
+                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
+                    hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                    e.burnTimer = max(e.burnTimer, 2.8f)
+                }
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.66f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.FIRE, 0.44f)
+        }
+
+        WeaponType.VOID_TOME -> {
+            rings.add(ShockRing(playerX, playerZ, range, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.40f, 0.40f))
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                val d = hypot(e.x - playerX, e.z - playerZ)
+                if (d in 1.1f..range) {
+                    val pull = if (e.isBoss) 0.9f else (if (isEvo) 3.4f else 2.4f)
+                    val res = PlaygroundWorld.resolveWalls(e.x + (playerX - e.x) / d * pull, e.z + (playerZ - e.z) / d * pull, e.def.radius, wave)
+                    e.x = res.first
+                    e.z = res.second
+                    hitEnemy(e, dmg, 0f, atan2(playerX - e.x, playerZ - e.z))
+                }
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.72f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.ZAP, 0.46f)
+        }
+
+        WeaponType.DRILL -> {
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                val d = hypot(e.x - playerX, e.z - playerZ)
+                if (d > range + e.def.radius) continue
+                val ang = atan2(e.x - playerX, e.z - playerZ)
+                if (isEvo || abs(normAngle(ang - aim)) < 0.72f) {
+                    hitEnemy(e, dmg, kb, ang)
+                }
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.35f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.SHOOT, 0.24f)
+        }
+
+        WeaponType.ICE_LANCE -> {
+            val offsets = if (isEvo) listOf(-0.18f, 0f, 0.18f) else listOf(0f)
+            for (off in offsets) {
+                val a = aim + off
+                projectiles.add(
+                    Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, life = 0.95f, pierces = true, chills = true)
+                )
+            }
+            playerAttackTimer = max(playerAttackTimer, 0.66f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.ZAP, 0.40f)
+        }
+
+        WeaponType.THUNDER_AXE -> {
+            var linked = 0
+            val boltCap = if (isEvo) 6 else 2
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                val d = hypot(e.x - playerX, e.z - playerZ)
+                if (d > range + e.def.radius) continue
+                val ang = atan2(e.x - playerX, e.z - playerZ)
+                if (isEvo || abs(normAngle(ang - aim)) < 1.55f) {
+                    hitEnemy(e, dmg, kb, ang)
+                    if (linked < boltCap) {
+                        bolts.add(LightningBolt(playerX, playerZ, e.x, e.z, 0xFF38BDF8L))
+                        linked++
+                    }
+                }
+            }
+            rings.add(ShockRing(playerX, playerZ, range * 0.8f, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.30f, 0.30f))
+            playerAttackTimer = max(playerAttackTimer, 0.82f)
+            playerAttackAngle = aim
+            soundEngine.play(SoundEngine.Sfx.BONK, 0.56f)
+        }
     }
 }
 
@@ -1035,16 +1368,19 @@ fun GameEngine.updateProjectiles(dt: Float) {
                 if (hypot(pr.x - e.x, pr.z - e.z) < e.def.radius + 0.4f) {
                     pr.hitIds.add(e.id)
                     hitEnemy(e, pr.damage, pr.knockback, atan2(pr.vx, pr.vz))
+                    if (pr.chills) e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 0.7f else 1.5f)
+                    if (pr.burns) e.burnTimer = max(e.burnTimer, 2.5f)
                     if (pr.isFireball) {
-                        rings.add(ShockRing(pr.x, pr.z, 3.4f, 0xFFFF5722L, 0.3f, 0.3f))
-                        spawnParticles(pr.x, 1.0f, pr.z, 0xFFFF5722L, 10)
+                        rings.add(ShockRing(pr.x, pr.z, 3.4f, pr.colorHex, 0.3f, 0.3f))
+                        spawnParticles(pr.x, 1.0f, pr.z, pr.colorHex, 10)
                         for (o in enemies.toList()) {
                             if (!o.dead && o !== e && hypot(o.x - pr.x, o.z - pr.z) < 3.4f) {
                                 hitEnemy(o, pr.damage * 0.6f, pr.knockback * 0.6f, atan2(o.x - pr.x, o.z - pr.z))
+                                if (pr.burns) o.burnTimer = max(o.burnTimer, 2.5f)
                             }
                         }
                         dead = true
-                    } else if (!pr.isBoomerang) {
+                    } else if (!pr.isBoomerang && !pr.pierces) {
                         dead = true
                     }
                     break
@@ -1054,7 +1390,7 @@ fun GameEngine.updateProjectiles(dt: Float) {
                 for (c in crates.toList()) {
                     if (hypot(pr.x - c.x, pr.z - c.z) < 1.05f) {
                         damageCrate(c, pr.damage)
-                        if (!pr.isBoomerang) dead = true
+                        if (!pr.isBoomerang && !pr.pierces) dead = true
                         break
                     }
                 }
@@ -1144,13 +1480,14 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
                     soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.7f)
                 }
                 PickupKind.RELIC -> {
-                    val pool = GameCatalog.allRelics.filter { !hasRelic(it.id) }
+                    val pool = GameCatalog.allRelics.filter { it.id in records.unlockedRelics && !hasRelic(it.id) }
                     if (pool.isNotEmpty()) {
                         grantRelic(pool.random(rng))
                     } else {
                         gold += 25
+                        silverBonusThisRun += 5
                         playerHp = min(stats.maxHp, playerHp + stats.maxHp * 0.25f)
-                        addText(playerX, 2.3f, playerZ, "+25 GOLD & HP!", 0xFFFDE047L, 19f)
+                        addText(playerX, 2.3f, playerZ, "+25G +5 SILV +HP!", 0xFFFDE047L, 19f)
                         soundEngine.play(SoundEngine.Sfx.SHRINE, 0.65f)
                     }
                 }
@@ -1217,7 +1554,7 @@ fun GameEngine.addText(x: Float, y: Float, z: Float, text: String, colorHex: Lon
     texts.add(FloatingText(x, y, z, text, colorHex, sizePx))
 }
 
-private fun normAngle(a: Float): Float {
+internal fun normAngle(a: Float): Float {
     var r = a
     while (r > PI) r -= (2 * PI).toFloat()
     while (r < -PI) r += (2 * PI).toFloat()

@@ -25,10 +25,24 @@ data class PlayerRecords(
     val metaSpd: Int = 0,
     val metaGold: Int = 0,
     val trophies: Set<String> = emptySet(),
+    val unlockedHeroes: Set<String> = DEFAULT_HEROES,
+    val unlockedWeapons: Set<String> = DEFAULT_WEAPONS,
+    val unlockedRelics: Set<String> = DEFAULT_RELICS,
     val soundEnabled: Boolean = true,
     val musicEnabled: Boolean = true,
     val difficultyId: String = "normal",
-)
+    val controlMode: String = "mobile", // "mobile" or "pc"
+    val screenShakeEnabled: Boolean = true,
+    val showKeyHints: Boolean = true,
+    val joystickFixed: Boolean = false,
+    val autoAim: Boolean = true,
+) {
+    companion object {
+        val DEFAULT_HEROES = setOf("SPUD")
+        val DEFAULT_WEAPONS = setOf("BAT")
+        val DEFAULT_RELICS = setOf("thorns", "idol", "clover")
+    }
+}
 
 class GamePrefsRepository(private val context: Context) {
     private object Keys {
@@ -42,9 +56,17 @@ class GamePrefsRepository(private val context: Context) {
         val META_SPD = intPreferencesKey("meta_spd")
         val META_GOLD = intPreferencesKey("meta_gold")
         val TROPHIES = stringSetPreferencesKey("trophies")
+        val UNLOCKED_HEROES = stringSetPreferencesKey("unlocked_heroes")
+        val UNLOCKED_WEAPONS = stringSetPreferencesKey("unlocked_weapons")
+        val UNLOCKED_RELICS = stringSetPreferencesKey("unlocked_relics")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val MUSIC_ENABLED = booleanPreferencesKey("music_enabled")
         val DIFFICULTY = stringPreferencesKey("difficulty")
+        val CONTROL_MODE = stringPreferencesKey("control_mode")
+        val SCREEN_SHAKE = booleanPreferencesKey("screen_shake")
+        val SHOW_KEY_HINTS = booleanPreferencesKey("show_key_hints")
+        val JOYSTICK_FIXED = booleanPreferencesKey("joystick_fixed")
+        val AUTO_AIM = booleanPreferencesKey("auto_aim")
     }
 
     val records: Flow<PlayerRecords> = context.spudDataStore.data.map { prefs ->
@@ -59,9 +81,17 @@ class GamePrefsRepository(private val context: Context) {
             metaSpd = prefs[Keys.META_SPD] ?: 0,
             metaGold = prefs[Keys.META_GOLD] ?: 0,
             trophies = prefs[Keys.TROPHIES] ?: emptySet(),
+            unlockedHeroes = (prefs[Keys.UNLOCKED_HEROES] ?: emptySet()) + PlayerRecords.DEFAULT_HEROES,
+            unlockedWeapons = (prefs[Keys.UNLOCKED_WEAPONS] ?: emptySet()) + PlayerRecords.DEFAULT_WEAPONS,
+            unlockedRelics = (prefs[Keys.UNLOCKED_RELICS] ?: emptySet()) + PlayerRecords.DEFAULT_RELICS,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             musicEnabled = prefs[Keys.MUSIC_ENABLED] ?: true,
             difficultyId = prefs[Keys.DIFFICULTY] ?: "normal",
+            controlMode = prefs[Keys.CONTROL_MODE] ?: "mobile",
+            screenShakeEnabled = prefs[Keys.SCREEN_SHAKE] ?: true,
+            showKeyHints = prefs[Keys.SHOW_KEY_HINTS] ?: true,
+            joystickFixed = prefs[Keys.JOYSTICK_FIXED] ?: false,
+            autoAim = prefs[Keys.AUTO_AIM] ?: true,
         )
     }
 
@@ -111,6 +141,34 @@ class GamePrefsRepository(private val context: Context) {
         return bought
     }
 
+    private suspend fun unlockItem(
+        key: Preferences.Key<Set<String>>,
+        defaults: Set<String>,
+        id: String,
+        cost: Int,
+    ): Boolean {
+        var unlocked = false
+        context.spudDataStore.edit { prefs ->
+            val current = (prefs[key] ?: emptySet()) + defaults
+            val silver = prefs[Keys.SILVER] ?: 0
+            if (id !in current && silver >= cost) {
+                prefs[Keys.SILVER] = silver - cost
+                prefs[key] = current + id
+                unlocked = true
+            }
+        }
+        return unlocked
+    }
+
+    suspend fun unlockHero(id: String, cost: Int): Boolean =
+        unlockItem(Keys.UNLOCKED_HEROES, PlayerRecords.DEFAULT_HEROES, id, cost)
+
+    suspend fun unlockWeapon(id: String, cost: Int): Boolean =
+        unlockItem(Keys.UNLOCKED_WEAPONS, PlayerRecords.DEFAULT_WEAPONS, id, cost)
+
+    suspend fun unlockRelic(id: String, cost: Int): Boolean =
+        unlockItem(Keys.UNLOCKED_RELICS, PlayerRecords.DEFAULT_RELICS, id, cost)
+
     suspend fun setSoundEnabled(enabled: Boolean) {
         context.spudDataStore.edit { it[Keys.SOUND_ENABLED] = enabled }
     }
@@ -121,5 +179,25 @@ class GamePrefsRepository(private val context: Context) {
 
     suspend fun setDifficulty(diffId: String) {
         context.spudDataStore.edit { it[Keys.DIFFICULTY] = diffId }
+    }
+
+    suspend fun setControlMode(mode: String) {
+        context.spudDataStore.edit { it[Keys.CONTROL_MODE] = mode }
+    }
+
+    suspend fun setScreenShakeEnabled(enabled: Boolean) {
+        context.spudDataStore.edit { it[Keys.SCREEN_SHAKE] = enabled }
+    }
+
+    suspend fun setShowKeyHints(enabled: Boolean) {
+        context.spudDataStore.edit { it[Keys.SHOW_KEY_HINTS] = enabled }
+    }
+
+    suspend fun setJoystickFixed(fixed: Boolean) {
+        context.spudDataStore.edit { it[Keys.JOYSTICK_FIXED] = fixed }
+    }
+
+    suspend fun setAutoAim(enabled: Boolean) {
+        context.spudDataStore.edit { it[Keys.AUTO_AIM] = enabled }
     }
 }

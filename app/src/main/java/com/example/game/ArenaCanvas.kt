@@ -1,7 +1,5 @@
 package com.example.game
 
-import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -13,16 +11,25 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private sealed class RenderItem(val sortZ: Float) {
@@ -65,15 +72,10 @@ fun ArenaCanvas(
     engine: GameEngine,
     frameTick: Long,
     modifier: Modifier = Modifier,
+    mouseAimScreenPos: Offset? = null,
 ) {
-    val textPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-        }
-    }
+    val textMeasurer = rememberTextMeasurer(cacheSize = 256)
+    val density = LocalDensity.current
 
     Canvas(modifier = modifier.fillMaxSize()) {
         @Suppress("UNUSED_EXPRESSION") frameTick
@@ -86,8 +88,8 @@ fun ArenaCanvas(
         val halfW = size.width / 2f
         val halfH = size.height / 2f
 
-        val shakeX = if (engine.shakeMag > 0f) (sin(engine.worldTime * 90f) * engine.shakeMag * u * 0.45f) else 0f
-        val shakeZ = if (engine.shakeMag > 0f) (cos(engine.worldTime * 110f) * engine.shakeMag * uz * 0.45f) else 0f
+        val shakeX = if (engine.screenShakeEnabled && engine.shakeMag > 0f) (sin(engine.worldTime * 90f) * engine.shakeMag * u * 0.45f) else 0f
+        val shakeZ = if (engine.screenShakeEnabled && engine.shakeMag > 0f) (cos(engine.worldTime * 110f) * engine.shakeMag * uz * 0.45f) else 0f
 
         val camOffX = halfW - engine.camX * u + shakeX
         val camOffY = halfH - engine.camZ * uz + shakeZ
@@ -343,16 +345,21 @@ fun ArenaCanvas(
                 val pillY = bcy + u * 1.05f
                 drawRoundRect(SoftInk.copy(alpha = 0.85f), Offset(bcx - pillW / 2f, pillY), Size(pillW, pillH), CornerRadius(pillH * 0.5f))
                 drawRoundRect(borderCol.copy(alpha = 0.65f), Offset(bcx - pillW / 2f, pillY), Size(pillW, pillH), CornerRadius(pillH * 0.5f), style = Stroke(1.3f * ps))
-                textPaint.textSize = u * 0.44f
-                textPaint.style = Paint.Style.FILL
-                textPaint.color = android.graphics.Color.argb(
-                    245,
-                    (borderCol.red * 255).toInt(),
-                    (borderCol.green * 255).toInt(),
-                    (borderCol.blue * 255).toInt(),
+                val badgeFontSp = with(density) { (u * 0.42f).toSp() }
+                val badgeStyle = TextStyle(
+                    color = borderCol.copy(alpha = 0.96f),
+                    fontSize = badgeFontSp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.SansSerif,
                 )
-                val textY = pillY + pillH * 0.5f - (textPaint.ascent() + textPaint.descent()) * 0.5f
-                drawContext.canvas.nativeCanvas.drawText("W${b.unlockWave}", bcx, textY, textPaint)
+                val badgeLayout = textMeasurer.measure("W${b.unlockWave}", style = badgeStyle)
+                drawText(
+                    textLayoutResult = badgeLayout,
+                    topLeft = Offset(
+                        bcx - badgeLayout.size.width * 0.5f,
+                        pillY + (pillH - badgeLayout.size.height) * 0.5f,
+                    ),
+                )
             }
         }
 
@@ -848,7 +855,50 @@ fun ArenaCanvas(
             ),
         )
 
+        // Optional subtle PC mouse aim indicator & reticle
+        if (mouseAimScreenPos != null) {
+            val heroTopY = heroDrawY - u * 0.45f
+            val adx = mouseAimScreenPos.x - hx
+            val ady = mouseAimScreenPos.y - heroTopY
+            val adist = hypot(adx, ady)
+            if (adist > u * 1.4f) {
+                val ux = adx / adist
+                val uy = ady / adist
+                val startR = u * 1.15f
+                val endR = (adist - u * 0.55f).coerceAtMost(u * 3.1f)
+                if (endR > startR) {
+                    drawLine(
+                        color = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                        start = Offset(hx + ux * startR, heroTopY + uy * startR),
+                        end = Offset(hx + ux * endR, heroTopY + uy * endR),
+                        strokeWidth = 1.4f * ps,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            val mx = mouseAimScreenPos.x
+            val my = mouseAimScreenPos.y
+            val cr = 8.5f * ps
+            drawCircle(
+                color = Color(0xFF38BDF8).copy(alpha = 0.50f),
+                radius = cr,
+                center = mouseAimScreenPos,
+                style = Stroke(width = 1.3f * ps),
+            )
+            drawCircle(
+                color = Color(0xFFE0F2FE).copy(alpha = 0.85f),
+                radius = 1.8f * ps,
+                center = mouseAimScreenPos,
+            )
+            val tick = 3.2f * ps
+            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx - cr - tick, my), Offset(mx - cr + tick * 0.45f, my), 1.2f * ps, StrokeCap.Round)
+            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx + cr - tick * 0.45f, my), Offset(mx + cr + tick, my), 1.2f * ps, StrokeCap.Round)
+            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx, my - cr - tick), Offset(mx, my - cr + tick * 0.45f), 1.2f * ps, StrokeCap.Round)
+            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx, my + cr - tick * 0.45f), Offset(mx, my + cr + tick), 1.2f * ps, StrokeCap.Round)
+        }
+
         // Elite Champion Nameplates (aligned above crown & HP bar with pill backdrop)
+        val eliteFontSp = with(density) { (u * 0.31f).toSp() }
         for (e in engine.enemies) {
             if (e.dead || !e.isElite || e.isBoss) continue
             val trait = e.eliteTrait ?: continue
@@ -862,42 +912,73 @@ fun ArenaCanvas(
             val bodyY = drawSy - r * 0.58f - moveHop
             val bh = 5.8f * ps
             val hpBarTop = bodyY - r * 1.48f - bh - 4f * ps
-            val pillH = u * 0.54f
+            val pillH = u * 0.50f
             val pillBottom = hpBarTop - 4.5f * ps
             val label = "★ ${trait.title}"
-
-            textPaint.textSize = u * 0.34f
-            textPaint.style = Paint.Style.FILL
-            val textW = textPaint.measureText(label)
-            val pillW = textW + u * 0.46f
-            val pillTop = pillBottom - pillH
             val c = Color(trait.colorHex).blendToward(Color(0xFFFFFFFF), 0.16f)
+            val layout = textMeasurer.measure(
+                text = label,
+                style = TextStyle(
+                    color = c.copy(alpha = 0.96f),
+                    fontSize = eliteFontSp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.SansSerif,
+                ),
+            )
+            val pillW = layout.size.width + u * 0.42f
+            val pillTop = pillBottom - pillH
 
             drawRoundRect(SoftInk.copy(alpha = 0.78f), Offset(drawSx - pillW / 2f, pillTop), Size(pillW, pillH), CornerRadius(pillH * 0.5f))
             drawRoundRect(c.copy(alpha = 0.45f), Offset(drawSx - pillW / 2f, pillTop), Size(pillW, pillH), CornerRadius(pillH * 0.5f), style = Stroke(1.0f * ps))
-            textPaint.color = android.graphics.Color.argb(245, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())
-            val textY = pillTop + pillH * 0.5f - (textPaint.ascent() + textPaint.descent()) * 0.5f
-            drawContext.canvas.nativeCanvas.drawText(label, drawSx, textY, textPaint)
+            drawText(
+                textLayoutResult = layout,
+                topLeft = Offset(
+                    drawSx - layout.size.width * 0.5f,
+                    pillTop + (pillH - layout.size.height) * 0.5f,
+                ),
+            )
         }
 
-        // Floating Damage & Ability Callouts (u-scaled with smooth rounded ink stroke)
-        for (ft in engine.texts) {
+        // Floating Damage & Ability Callouts (toned down, crisp dark shadow, cached TextMeasurer layout)
+        val texts = engine.texts
+        val startIdx = (texts.size - 42).coerceAtLeast(0)
+        val textShadowColor = Color(0xFF060A1B)
+        for (i in startIdx until texts.size) {
+            val ft = texts[i]
             val ratio = (ft.life / ft.maxLife).coerceIn(0f, 1f)
-            val alpha = (ratio * 255).toInt().coerceIn(0, 255)
-            val popScale = if (ratio > 0.85f) 1f + (ratio - 0.85f) * 1.4f else 1f
-            textPaint.textSize = (ft.sizePx * ps * 0.92f * popScale).coerceIn(u * 0.38f, u * 0.92f)
+            if (ratio <= 0.02f) continue
+            val alpha = (ratio * 1.15f).coerceIn(0f, 1f)
+            val popScale = if (ratio > 0.84f) 1f + (ratio - 0.84f) * 1.15f else 1f
+            val basePx = (ft.sizePx * ps * 0.72f).coerceIn(u * 0.30f, u * 0.64f)
+            val quantizedSp = (with(density) { basePx.toSp().value } * 2f).roundToInt() * 0.5f
+            val c = Color(ft.colorHex).copy(alpha = alpha)
+            val layout = textMeasurer.measure(
+                text = ft.text,
+                style = TextStyle(
+                    color = c,
+                    fontSize = quantizedSp.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.SansSerif,
+                    shadow = Shadow(
+                        color = textShadowColor.copy(alpha = alpha * 0.90f),
+                        offset = Offset(1.1f * ps, 1.5f * ps),
+                        blurRadius = 2.0f * ps,
+                    ),
+                ),
+            )
             val txPos = sx(ft.x)
-            val tyPos = sy(ft.z) - ft.y * u * 0.75f
-
-            textPaint.style = Paint.Style.STROKE
-            textPaint.strokeWidth = 3.2f * ps
-            textPaint.color = android.graphics.Color.argb((alpha * 0.88f).toInt(), 12, 17, 38)
-            drawContext.canvas.nativeCanvas.drawText(ft.text, txPos, tyPos, textPaint)
-
-            textPaint.style = Paint.Style.FILL
-            val c = Color(ft.colorHex)
-            textPaint.color = android.graphics.Color.argb(alpha, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())
-            drawContext.canvas.nativeCanvas.drawText(ft.text, txPos, tyPos, textPaint)
+            val tyPos = sy(ft.z) - ft.y * u * 0.72f
+            val topLeft = Offset(
+                txPos - layout.size.width * 0.5f,
+                tyPos - layout.size.height * 0.5f,
+            )
+            if (popScale > 1.01f) {
+                withTransform({ scale(popScale, popScale, pivot = Offset(txPos, tyPos)) }) {
+                    drawText(textLayoutResult = layout, topLeft = topLeft)
+                }
+            } else {
+                drawText(textLayoutResult = layout, topLeft = topLeft)
+            }
         }
     }
 }
