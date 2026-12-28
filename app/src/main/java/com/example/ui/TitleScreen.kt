@@ -525,7 +525,7 @@ private fun PlayAreaContent(
                     BrandHeader(isNarrow = false, isShort = true)
                 }
                 Spacer(Modifier.height(10.dp))
-                BattleVideoPillButton(onClick = onWatchBattleVideo)
+
                 Spacer(Modifier.height(4.dp))
                 QuickMetaActionsRow(
                     dailyModifier = dailyModifier,
@@ -581,7 +581,7 @@ private fun PlayAreaContent(
                 BrandHeader(isNarrow = isNarrow, isShort = isShort)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                BattleVideoPillButton(onClick = onWatchBattleVideo)
+
                 QuickMetaActionsRow(
                     dailyModifier = dailyModifier,
                     dailyChallengeEnabled = dailyChallengeEnabled,
