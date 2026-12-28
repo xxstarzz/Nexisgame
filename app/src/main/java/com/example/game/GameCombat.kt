@@ -48,12 +48,14 @@ fun GameEngine.spawnEnemy(def: MonsterDef, forceElite: Boolean = false) {
     var hpMul = difficulty.hpMult * (1f + waveIdx * 0.24f) * (1.06f.pow(waveIdx)) * timeScale * intraWave
     var dmgMul = difficulty.hpMult * stageDmgMult * (1f + waveIdx * 0.14f + (runElapsedTime / 150f) * 0.20f)
     var spdMul = difficulty.spdMult * (1f + waveIdx * 0.055f + currentWaveProgress() * 0.06f).coerceAtMost(1.85f)
+    if (activeDailyModifier == DailyModifier.DOUBLE_SPEED) spdMul *= 1.28f
 
-    val eliteChance = when {
+    val baseEliteChance = when {
         wave >= 3 -> ((wave - 1) * 0.065f).coerceAtMost(0.45f)
         wave == 2 -> if (difficulty == Difficulty.CHAOS) 0.16f else 0.10f
         else -> if (difficulty == Difficulty.CHAOS) 0.10f else 0.06f
     }
+    val eliteChance = if (activeDailyModifier == DailyModifier.ELITE_SWARM) (baseEliteChance + 0.28f).coerceAtMost(0.75f) else baseEliteChance
     val isElite = forceElite || rng.nextFloat() < eliteChance
     val trait = if (isElite) EliteTrait.entries.random(rng) else null
     if (isElite) {
@@ -228,7 +230,12 @@ fun GameEngine.updateWeapons(dt: Float) {
     }
     for (i in 0 until count) {
         val w = weapons[i]
-        w.swingProgress = (w.swingProgress - dt * 4.5f).coerceAtLeast(0f)
+        val swingDecay = when (w.type) {
+            WeaponType.DAGGER, WeaponType.DRILL, WeaponType.SAW, WeaponType.SLINGSHOT, WeaponType.SHURIKEN -> 5.6f
+            WeaponType.HAMMER, WeaponType.THUNDER_AXE, WeaponType.SCYTHE, WeaponType.CANNON, WeaponType.METEOR_ROD -> 3.3f
+            else -> 4.3f
+        }
+        w.swingProgress = (w.swingProgress - dt * swingDecay).coerceAtLeast(0f)
         w.timer -= dt
         val reach = w.type.range * aoe + 2f
         val tgt = nearest
@@ -277,18 +284,22 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
 
         else -> HeroAction.MELEE
     }
-    triggerHeroAction(
-        action = action,
-        angle = aim,
-        duration = when (action) {
-            HeroAction.SHOOT -> 0.72f
-            HeroAction.CAST -> 0.78f
-            else -> 0.86f
-        },
-        accentHex = if (isEvo) 0xFFFF4D6DL else def.accentHex,
-    )
-
-    when (def) {
+    if (w === weapons.firstOrNull() || heroAction == HeroAction.NONE) {
+        triggerHeroAction(
+            action = action,
+            angle = aim,
+            duration = when (action) {
+                HeroAction.SHOOT -> 0.72f
+                HeroAction.CAST -> 0.78f
+                else -> 0.86f
+            },
+            accentHex = if (isEvo) 0xFFFF4D6DL else def.accentHex,
+        )
+    }
+    val prevSource = currentDamageSourceKey
+    currentDamageSourceKey = def.name
+    try {
+        when (def) {
         WeaponType.BAT -> {
             var hit = false
             for (e in enemies.toList()) {
@@ -783,7 +794,83 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
             soundEngine.play(SoundEngine.Sfx.BONK, 0.56f)
         }
     }
+    } finally {
+        currentDamageSourceKey = prevSource
+    }
 }
+
+private fun GameEngine.applyElementalSynergy(e: Enemy, incomingElement: WeaponElement, baseDmg: Float) {
+    if (incomingElement == WeaponElement.NONE || e.dead) return
+    when (incomingElement) {
+        WeaponElement.FIRE -> e.fireTimer = 4.0f
+        WeaponElement.FROST -> e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 0.75f else 1.5f)
+        WeaponElement.LIGHTNING -> e.shockTimer = 3.5f
+        WeaponElement.POISON -> e.poisonTimer = 4.5f
+        WeaponElement.VOID -> e.voidTimer = 3.8f
+        WeaponElement.NONE -> Unit
+    }
+    val (name, color, radius, bonusMult, kb) = when {
+        (incomingElement == WeaponElement.LIGHTNING && e.freezeTimer > 0.05f) ||
+            (incomingElement == WeaponElement.FROST && e.shockTimer > 0.05f) -> {
+            e.freezeTimer = 0f
+            e.shockTimer = 0f
+            SynergySpec("SHATTER!", 0xFF7DD3FCL, 4.4f, 0.85f, 10f)
+        }
+        (incomingElement == WeaponElement.FIRE && e.poisonTimer > 0.05f) ||
+            (incomingElement == WeaponElement.POISON && e.fireTimer > 0.05f) -> {
+            e.fireTimer = 0f
+            e.poisonTimer = 0f
+            SynergySpec("TOXIC BLAST!", 0xFFA3E635L, 4.8f, 0.90f, 11f)
+        }
+        (incomingElement == WeaponElement.FIRE && e.shockTimer > 0.05f) ||
+            (incomingElement == WeaponElement.LIGHTNING && e.fireTimer > 0.05f) -> {
+            e.fireTimer = 0f
+            e.shockTimer = 0f
+            SynergySpec("OVERLOAD!", 0xFFFACC15L, 4.6f, 0.80f, 16f)
+        }
+        (incomingElement == WeaponElement.VOID && e.freezeTimer > 0.05f) ||
+            (incomingElement == WeaponElement.FROST && e.voidTimer > 0.05f) -> {
+            e.voidTimer = 0f
+            e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 1.1f else 2.2f)
+            SynergySpec("ZERO NOVA!", 0xFFC084FCL, 5.0f, 0.78f, 6f)
+        }
+        else -> return
+    }
+    synergyCount++
+    val burstDmg = (baseDmg * bonusMult + wave * 6f).coerceAtLeast(18f)
+    rings.add(ShockRing(e.x, e.z, radius, color, 0.42f, 0.42f))
+    spawnParticles(e.x, 1.0f, e.z, color, 14)
+    addText(e.x, e.def.radius * 2.5f + 0.5f, e.z, name, color, 20f)
+    soundEngine.play(SoundEngine.Sfx.ZAP, 0.58f)
+    shakeMag = max(shakeMag, 0.28f)
+    val prev = currentDamageSourceKey
+    currentDamageSourceKey = "SYNERGY"
+    try {
+        for (other in enemies.toList()) {
+            if (other.dead) continue
+            if (hypot(other.x - e.x, other.z - e.z) <= radius + other.def.radius) {
+                other.hp -= burstDmg
+                other.flash = 0.14f
+                val ka = atan2(other.x - e.x, other.z - e.z)
+                val kbMul = if (other.isBoss) 0.25f else 1f
+                other.vx += sin(ka) * kb * kbMul
+                other.vz += cos(ka) * kb * kbMul
+                recordDamage("SYNERGY", burstDmg)
+                if (other.hp <= 0f) killEnemy(other)
+            }
+        }
+    } finally {
+        currentDamageSourceKey = prev
+    }
+}
+
+private data class SynergySpec(
+    val name: String,
+    val color: Long,
+    val radius: Float,
+    val bonusMult: Float,
+    val kb: Float,
+)
 
 fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
     if (e.dead) return
@@ -794,6 +881,22 @@ fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
     if (e.isElite && hasRelic("blood_fang")) finalDmg *= 1.10f
     e.hp -= finalDmg
     e.flash = 0.13f
+    recordDamage(currentDamageSourceKey, finalDmg)
+
+    // Elemental reaction check driven by active weapon source
+    val srcKey = currentDamageSourceKey
+    if (srcKey != null && srcKey != "SYNERGY" && !srcKey.startsWith("ABILITY_")) {
+        val wt = runCatching { WeaponType.valueOf(srcKey) }.getOrNull()
+        if (wt != null) {
+            val elem = DailyAndCodex.weaponElement(wt)
+            if (elem != WeaponElement.NONE) applyElementalSynergy(e, elem, finalDmg)
+        }
+    } else if (srcKey != null && srcKey.startsWith("ABILITY_")) {
+        // Hero ability triggers Shock synergy cleanly for Nexi/Storm etc.
+        if (hero == HeroType.NEXI || hero == HeroType.STORM) {
+            applyElementalSynergy(e, WeaponElement.LIGHTNING, finalDmg)
+        }
+    }
 
     val kbScale = when {
         e.isBoss -> 0.28f
@@ -841,6 +944,8 @@ private fun GameEngine.killEnemy(e: Enemy) {
     if (e.dead) return
     e.dead = true
     kills++
+    runMonsterKills[e.def.id] = (runMonsterKills[e.def.id] ?: 0) + 1
+    if (e.isElite && !e.isBoss) elitesDefeatedThisRun++
     soundEngine.play(SoundEngine.Sfx.BONK, 0.52f)
     val burstColor = when {
         e.isGoblin -> 0xFFFFD43BL
@@ -1105,6 +1210,25 @@ fun GameEngine.updateEnemies(dt: Float) {
         if (e.flash > 0f) e.flash -= dt
         if (e.attackAnim > 0f) e.attackAnim = (e.attackAnim - dt * 3.8f).coerceAtLeast(0f)
         if (e.meleeAnimCd > 0f) e.meleeAnimCd = (e.meleeAnimCd - dt).coerceAtLeast(0f)
+        if (e.fireTimer > 0f) e.fireTimer = (e.fireTimer - dt).coerceAtLeast(0f)
+        if (e.shockTimer > 0f) e.shockTimer = (e.shockTimer - dt).coerceAtLeast(0f)
+        if (e.voidTimer > 0f) e.voidTimer = (e.voidTimer - dt).coerceAtLeast(0f)
+        if (e.poisonTimer > 0f) {
+            e.poisonTimer = (e.poisonTimer - dt).coerceAtLeast(0f)
+            e.poisonTickCd -= dt
+            if (e.poisonTickCd <= 0f) {
+                e.poisonTickCd = 0.70f
+                val pdmg = (4f + wave * 1.8f) * effectiveDmgMult()
+                e.hp -= pdmg
+                recordDamage("POISON_FLASK", pdmg)
+                addText(e.x, e.def.radius * 1.9f, e.z, "${pdmg.toInt()}", 0xFF84CC16L, 12f)
+                if (e.hp <= 0f) {
+                    killEnemy(e)
+                    it.remove()
+                    continue
+                }
+            }
+        }
 
         // Biome hazard interactions
         val enemyBiome = PlaygroundWorld.currentBiomeName(e.x, e.z)
@@ -1174,54 +1298,86 @@ fun GameEngine.updateEnemies(dt: Float) {
             }
 
             e.isBoss -> {
+                // Phase 2 Enrage trigger at 50% HP
+                if (!e.phase2 && e.hp <= e.maxHp * 0.50f) {
+                    e.phase2 = true
+                    rings.add(ShockRing(e.x, e.z, 9.5f, 0xFFFF1744L, 0.58f, 0.58f))
+                    spawnParticles(e.x, e.def.radius, e.z, 0xFFFF4D6DL, 24)
+                    addText(e.x, e.def.radius * 2.7f, e.z, "ENRAGED! PHASE 2", 0xFFFF4D6DL, 22f)
+                    showToast("${e.def.name} ENRAGED — PHASE 2!")
+                    shakeMag = max(shakeMag, 0.55f)
+                    soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.85f)
+                }
+                val p2SpeedBoost = if (e.phase2) 1.28f else 1f
                 if (d > 3.5f) {
-                    e.vx += sin(ang) * effSpeed * dt * 2.4f
-                    e.vz += cos(ang) * effSpeed * dt * 2.4f
+                    e.vx += sin(ang) * effSpeed * p2SpeedBoost * dt * 2.4f
+                    e.vz += cos(ang) * effSpeed * p2SpeedBoost * dt * 2.4f
                 }
                 e.attackCd -= dt
-                if (e.attackCd in 0f..0.48f) {
-                    nextWindup = (1f - e.attackCd / 0.48f).coerceIn(0f, 1f)
+                if (e.attackCd in 0f..0.52f) {
+                    nextWindup = (1f - e.attackCd / 0.52f).coerceIn(0f, 1f)
                 }
                 if (e.attackCd <= 0f) {
-                    e.attackCd = (2.8f - (bossTier - 1) * 0.25f).coerceAtLeast(1.65f)
+                    val baseBossCd = (2.8f - (bossTier - 1) * 0.25f).coerceAtLeast(1.65f)
+                    e.attackCd = if (e.phase2) (baseBossCd * 0.72f).coerceAtLeast(1.22f) else baseBossCd
                     e.attackAnim = 1f
                     nextWindup = 0f
-                    if (d < 9.5f) {
+                    if (d < 10.5f) {
                         dangerZones.add(
                             DangerZone(
                                 x = e.x,
                                 z = e.z,
-                                radius = 6.6f,
-                                damage = e.damage * 0.80f,
-                                colorHex = e.def.bodyHex,
-                                life = 1.05f,
-                                maxLife = 1.05f,
+                                radius = if (e.phase2) 7.4f else 6.6f,
+                                damage = e.damage * (if (e.phase2) 0.92f else 0.80f),
+                                colorHex = if (e.phase2) 0xFFFF1744L else e.def.bodyHex,
+                                life = if (e.phase2) 0.92f else 1.05f,
+                                maxLife = if (e.phase2) 0.92f else 1.05f,
                             )
                         )
                         addText(e.x, e.def.radius * 2.3f, e.z, "DANGER!", 0xFFFF4D6DL, 17f)
                     }
                     when (e.def.id) {
                         "boss_wyrm" -> {
-                            val boltsCount = (6 + bossTier * 2).coerceAtMost(12)
+                            val boltsCount = ((if (e.phase2) 10 else 6) + bossTier * 2).coerceAtMost(16)
                             for (b in 0 until boltsCount) {
                                 val ba = (b.toFloat() / boltsCount) * (2f * PI.toFloat()) + worldTime
                                 projectiles.add(
                                     Projectile(e.x, e.z, sin(ba) * projSpd, cos(ba) * projSpd, e.damage * 0.60f, 0f, true, 0xFFFF5722L, 28f, life = 2.8f, isFireball = true)
                                 )
                             }
+                            if (e.phase2) {
+                                // Telegraphed meteor carpet around hero
+                                repeat(3) { m ->
+                                    val ox = (rng.nextFloat() - 0.5f) * 9.5f
+                                    val oz = (rng.nextFloat() - 0.5f) * 9.5f
+                                    dangerZones.add(DangerZone(playerX + ox, playerZ + oz, 3.3f, e.damage * 0.68f, 0xFFFF5722L, 1.0f + m * 0.14f, 1.0f + m * 0.14f))
+                                }
+                            }
                         }
                         "boss_titan" -> {
-                            val shards = (8 + bossTier * 2).coerceAtMost(14)
+                            val shards = ((if (e.phase2) 12 else 8) + bossTier * 2).coerceAtMost(18)
                             for (b in 0 until shards) {
                                 val ba = (b.toFloat() / shards) * (2f * PI.toFloat()) + ang
                                 projectiles.add(
                                     Projectile(e.x, e.z, sin(ba) * projSpd * 0.92f, cos(ba) * projSpd * 0.92f, e.damage * 0.58f, 0f, true, 0xFF38BDF8L, 28f, life = 2.8f)
                                 )
                             }
+                            if (e.phase2) {
+                                // Cross-shaped blizzard blast rings
+                                for (k in 0 until 4) {
+                                    val ka = ang + k * (PI.toFloat() / 2f)
+                                    dangerZones.add(DangerZone(e.x + sin(ka) * 6.5f, e.z + cos(ka) * 6.5f, 3.6f, e.damage * 0.72f, 0xFF38BDF8L, 1.08f, 1.08f))
+                                }
+                            }
                         }
                         "boss_overlord" -> {
-                            dangerZones.add(DangerZone(playerX, playerZ, 3.8f, e.damage * 0.68f, 0xFFEC4899L, 1.15f, 1.15f))
-                            val boltsCount = (6 + bossTier * 2).coerceAtMost(12)
+                            val strikes = if (e.phase2) 3 else 1
+                            repeat(strikes) { s ->
+                                val ox = if (s == 0) 0f else (rng.nextFloat() - 0.5f) * 10f
+                                val oz = if (s == 0) 0f else (rng.nextFloat() - 0.5f) * 10f
+                                dangerZones.add(DangerZone(playerX + ox, playerZ + oz, 3.8f, e.damage * 0.68f, 0xFFEC4899L, 1.05f + s * 0.15f, 1.05f + s * 0.15f))
+                            }
+                            val boltsCount = ((if (e.phase2) 10 else 6) + bossTier * 2).coerceAtMost(16)
                             for (b in 0 until boltsCount) {
                                 val ba = (b.toFloat() / boltsCount) * (2f * PI.toFloat()) + ang
                                 projectiles.add(
@@ -1229,13 +1385,23 @@ fun GameEngine.updateEnemies(dt: Float) {
                                 )
                             }
                         }
-                        else -> if (bossTier >= 2) {
-                            val boltsCount = (6 + bossTier * 2).coerceAtMost(14)
-                            for (b in 0 until boltsCount) {
-                                val ba = (b.toFloat() / boltsCount) * (2f * PI.toFloat()) + ang
-                                projectiles.add(
-                                    Projectile(e.x, e.z, sin(ba) * projSpd, cos(ba) * projSpd, e.damage * 0.62f, 0f, true, 0xFFEF4444L, 28f, life = 2.8f)
-                                )
+                        else -> {
+                            if (e.phase2) {
+                                // King Blob triple stomp ring burst around player
+                                repeat(2) { idx ->
+                                    val ox = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 7f
+                                    val oz = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 7f
+                                    dangerZones.add(DangerZone(playerX + ox, playerZ + oz, 3.6f, e.damage * 0.65f, 0xFFA855F7L, 1.1f, 1.1f))
+                                }
+                            }
+                            if (bossTier >= 2 || e.phase2) {
+                                val boltsCount = ((if (e.phase2) 8 else 6) + bossTier * 2).coerceAtMost(16)
+                                for (b in 0 until boltsCount) {
+                                    val ba = (b.toFloat() / boltsCount) * (2f * PI.toFloat()) + ang
+                                    projectiles.add(
+                                        Projectile(e.x, e.z, sin(ba) * projSpd, cos(ba) * projSpd, e.damage * 0.62f, 0f, true, 0xFFEF4444L, 28f, life = 2.8f)
+                                    )
+                                }
                             }
                         }
                     }

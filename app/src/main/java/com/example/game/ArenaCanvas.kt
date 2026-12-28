@@ -82,7 +82,8 @@ fun ArenaCanvas(
 
         val minU = 10.dp.toPx()
         val maxU = 16.dp.toPx()
-        val u = (size.minDimension / 24.5f).coerceIn(minU, maxU)
+        val baseU = (size.minDimension / 24.5f).coerceIn(minU, maxU)
+        val u = baseU * engine.cameraZoom.coerceIn(0.55f, 1.85f)
         val uz = u * Z_SCALE
         val ps = (u / 26f).coerceIn(0.85f, 2.2f)
         val halfW = size.width / 2f
@@ -483,19 +484,19 @@ fun ArenaCanvas(
             drawBoxCastShadow(sx(w.x - w.w / 2f), sy(w.z - w.d / 2f), w.w * u, w.d * uz, wallShadowH, alpha = 0.28f)
         }
 
-        // Soft weapon nexus tethers + 3D ground shadows underneath orbiting weapons
+        // Soft weapon nexus tethers + 3D ground shadows underneath secondary orbiting weapons
+        // (Primary weapon index 0 is held directly in the hero's gripping hand inside drawHero)
         val hx = sx(engine.playerX)
         val hy = sy(engine.playerZ)
         val heroDrawY = hy - engine.jumpY * u * 0.72f
-        val weaponCount = engine.weapons.size.coerceAtLeast(1)
-        val weaponPositions = engine.weapons.mapIndexed { i, w ->
-            val orbAngle = (i.toFloat() / weaponCount) * (PI * 2.0).toFloat() + engine.worldTime * 0.55f
-            val ox = cos(orbAngle) * 1.48f
-            val oz = sin(orbAngle) * 1.48f
+        val orbitCount = (engine.weapons.size - 1).coerceAtLeast(1)
+        val weaponPositions = engine.weapons.drop(1).mapIndexed { i, w ->
+            val orbAngle = (i.toFloat() / orbitCount) * (PI * 2.0).toFloat() + engine.worldTime * 0.55f
+            val ox = cos(orbAngle) * 1.56f
+            val oz = sin(orbAngle) * 1.56f
             val wx = sx(engine.playerX + ox)
             val groundY = sy(engine.playerZ + oz)
             val wy = heroDrawY + oz * uz - u * 0.16f
-            // Weapon ground contact shadow tracking its actual height
             drawOval(
                 color = Color(0xFF060A1B).copy(alpha = 0.24f),
                 topLeft = Offset(wx - u * 0.24f, groundY + u * 0.04f),

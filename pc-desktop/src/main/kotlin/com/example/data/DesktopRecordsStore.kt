@@ -35,6 +35,10 @@ data class PlayerRecords(
     val showKeyHints: Boolean = true,
     val joystickFixed: Boolean = false,
     val autoAim: Boolean = true,
+    val dailyDayKey: Int = 0,
+    val dailyProgress: Map<String, Int> = emptyMap(),
+    val dailyClaimedIds: Set<String> = emptySet(),
+    val codexKills: Map<String, Int> = emptyMap(),
 ) {
     fun heroUpgradeLevel(heroId: String): Int = heroLevels[heroId] ?: 0
 
@@ -111,6 +115,10 @@ class DesktopRecordsStore(
                 showKeyHints = props.getProperty("show_key_hints")?.toBooleanStrictOrNull() ?: true,
                 joystickFixed = props.getProperty("joystick_fixed")?.toBooleanStrictOrNull() ?: false,
                 autoAim = props.getProperty("auto_aim")?.toBooleanStrictOrNull() ?: true,
+                dailyDayKey = props.getProperty("daily_day_key")?.toIntOrNull() ?: 0,
+                dailyProgress = com.example.game.DailyAndCodex.decodeIntMap(props.getProperty("daily_progress")),
+                dailyClaimedIds = parseSet(props.getProperty("daily_claimed_ids")),
+                codexKills = com.example.game.DailyAndCodex.decodeIntMap(props.getProperty("codex_kills")),
             )
         }.getOrDefault(PlayerRecords())
     }
@@ -141,6 +149,10 @@ class DesktopRecordsStore(
                 setProperty("show_key_hints", rec.showKeyHints.toString())
                 setProperty("joystick_fixed", rec.joystickFixed.toString())
                 setProperty("auto_aim", rec.autoAim.toString())
+                setProperty("daily_day_key", rec.dailyDayKey.toString())
+                setProperty("daily_progress", com.example.game.DailyAndCodex.encodeIntMap(rec.dailyProgress))
+                setProperty("daily_claimed_ids", rec.dailyClaimedIds.sorted().joinToString(","))
+                setProperty("codex_kills", com.example.game.DailyAndCodex.encodeIntMap(rec.codexKills))
             }
             val tmp = File(file.parentFile, "${file.name}.tmp")
             FileOutputStream(tmp).use { props.store(it, "Nexi's Playground Desktop Save") }
@@ -313,6 +325,54 @@ class DesktopRecordsStore(
 
     fun setAutoAim(enabled: Boolean) {
         update { it.copy(autoAim = enabled) }
+    }
+
+    fun recordRunProgress(
+        dayKey: Int,
+        kills: Int,
+        elites: Int,
+        crates: Int,
+        synergies: Int,
+        maxFloor: Int,
+        monsterKills: Map<String, Int>,
+    ) {
+        update { rec ->
+            val progress = if (rec.dailyDayKey == dayKey) rec.dailyProgress.toMutableMap() else mutableMapOf()
+            val claimed = if (rec.dailyDayKey == dayKey) rec.dailyClaimedIds else emptySet()
+            if (kills > 0) progress["kills"] = (progress["kills"] ?: 0) + kills
+            if (elites > 0) progress["elites"] = (progress["elites"] ?: 0) + elites
+            if (crates > 0) progress["crates"] = (progress["crates"] ?: 0) + crates
+            if (synergies > 0) progress["synergies"] = (progress["synergies"] ?: 0) + synergies
+            if (maxFloor > 0) progress["max_floor"] = maxOf(progress["max_floor"] ?: 0, maxFloor)
+
+            val codex = rec.codexKills.toMutableMap()
+            monsterKills.forEach { (id, count) ->
+                if (count > 0) codex[id] = (codex[id] ?: 0) + count
+            }
+            rec.copy(
+                dailyDayKey = dayKey,
+                dailyProgress = progress,
+                dailyClaimedIds = claimed,
+                codexKills = codex,
+            )
+        }
+    }
+
+    fun claimDailyQuest(dayKey: Int, questId: String, metric: String, target: Int, rewardSilver: Int): Boolean {
+        var claimedNow = false
+        update { rec ->
+            if (rec.dailyDayKey != dayKey || questId in rec.dailyClaimedIds) return@update rec
+            if ((rec.dailyProgress[metric] ?: 0) >= target) {
+                claimedNow = true
+                rec.copy(
+                    dailyClaimedIds = rec.dailyClaimedIds + questId,
+                    silver = rec.silver + rewardSilver,
+                )
+            } else {
+                rec
+            }
+        }
+        return claimedNow
     }
 
     companion object {

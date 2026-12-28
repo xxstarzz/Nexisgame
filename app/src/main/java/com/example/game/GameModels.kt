@@ -739,6 +739,12 @@ class Enemy(
     var windupAnim: Float = 0f,
     var climbY: Float = 0f,
     var isClimbing: Boolean = false,
+    var phase2: Boolean = false,
+    var fireTimer: Float = 0f,
+    var poisonTimer: Float = 0f,
+    var shockTimer: Float = 0f,
+    var voidTimer: Float = 0f,
+    var poisonTickCd: Float = 0f,
     var dead: Boolean = false,
 )
 
@@ -921,4 +927,9 @@ data class HudSnapshot(
     val stageWavesCleared: Int = 0,
     val wavesPerStage: Int = PlaygroundWorld.WAVES_PER_STAGE,
     val portalLocked: Boolean = true,
+    val weaponDamageBreakdown: List<WeaponDamageEntry> = emptyList(),
+    val synergyCount: Int = 0,
+    val dailyChallengeActive: Boolean = false,
+    val dailyModifierName: String? = null,
+    val dailySilverMult: Float = 1f,
 )

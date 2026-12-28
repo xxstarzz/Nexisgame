@@ -42,6 +42,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.unlockTrophy(id, rewardSilver)
             }
         },
+        onProgressSync = { kills, elites, crates, synergies, maxFloor, monsterKills ->
+            viewModelScope.launch {
+                prefs.recordRunProgress(
+                    dayKey = DailyAndCodex.currentDayKey(),
+                    kills = kills,
+                    elites = elites,
+                    crates = crates,
+                    synergies = synergies,
+                    maxFloor = maxFloor,
+                    monsterKills = monsterKills,
+                )
+            }
+        },
     )
 
     val hudState: StateFlow<HudSnapshot> = engine.hudState
@@ -220,6 +233,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         engine.autoAim = enabled
         engine.pushHudSnapshot()
         viewModelScope.launch { prefs.setAutoAim(enabled) }
+    }
+
+    fun toggleDailyChallenge() {
+        engine.toggleDailyChallenge()
+    }
+
+    fun claimDailyQuest(quest: DailyQuestDef) {
+        val dayKey = DailyAndCodex.currentDayKey()
+        viewModelScope.launch {
+            if (prefs.claimDailyQuest(dayKey, quest.id, quest.metric, quest.target, quest.rewardSilver)) {
+                soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
+                engine.showToast("+${quest.rewardSilver} SILVER CLAIMED!")
+            }
+        }
     }
 
     override fun onCleared() {

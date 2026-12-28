@@ -16,15 +16,17 @@ The Android app (`:app`) and the PC Desktop app (`pc-desktop/`) share the **exac
 
 ## Play on PC (Windows / Linux / macOS)
 
-### Requirements
-- **JDK 25** (or compatible JDK matching `pc-desktop/build.gradle.kts`) on your `PATH` (or `JAVA_HOME` set).
+### Requirements (Zero-Install — Everything Pre-Bundled)
+- **Nothing to install, no Java required, no terminal window.** Download **`NexisPlayground-Windows-x64.zip`** from **GitHub Releases**, unzip it anywhere, and double-click **`NexisPlayground.exe`** (the full Java runtime, artwork, audio, and game files are all pre-bundled inside).
+- Developers building from source can run `run.bat` once, which builds the standalone `NexisPlayground.exe` bundle and creates a **`Nexi's Playground`** shortcut.
 
 ### One-Click Launch (Windows)
 Run from the repo root:
 ```bat
-play-pc.bat
+run.bat
 ```
-- On first run (or with `play-pc.bat --build`), it builds the standalone runnable distribution (`packageUberJarForCurrentOS` / `createDistributable`).
+(or `play-pc.bat`)
+- On first run (or with `run.bat --build`), it builds the standalone runnable distribution (`packageUberJarForCurrentOS`).
 - Subsequent launches start immediately.
 
 ### Build / Run via Gradle

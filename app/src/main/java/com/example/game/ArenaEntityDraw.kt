@@ -148,6 +148,8 @@ internal fun DrawScope.drawHero(
     val gloveColor = if (flashWhite) Color.White else bodyColor.tint(0.18f)
     val actionGlow = engine.heroAction != HeroAction.NONE && (atk > 0.25f || engine.heroCastAnim > 0.25f || slam > 0.15f)
     val actionGlowColor = if (engine.heroAction == HeroAction.ABILITY) Color(h.abilityColorHex) else Color(engine.heroActionAccentHex)
+    val primaryWeapon = engine.weapons.firstOrNull()
+    val heldHandPos = if (pose.heldWeaponUseRight) pose.rightHand else pose.leftHand
 
     // Back-layer arms (behind torso & head for crisp 2.5D depth)
     if (tpScaleX > 0.25f) {
@@ -156,6 +158,21 @@ internal fun DrawScope.drawHero(
         }
         if (!pose.rightArmInFront) {
             drawArticulatedArm(pose.rightShoulder, pose.rightElbow, pose.rightHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
+        }
+        if (primaryWeapon != null &&
+            ((pose.heldWeaponUseRight && !pose.rightArmInFront) || (!pose.heldWeaponUseRight && !pose.leftArmInFront))
+        ) {
+            drawWeaponIconWorld(
+                w = primaryWeapon,
+                wx = heldHandPos.x,
+                wy = heldHandPos.y,
+                u = u,
+                worldTime = engine.worldTime,
+                isHeldInHand = true,
+                heldDegOverride = pose.heldWeaponDeg,
+                swingSign = engine.heroSwingSign,
+            )
+            drawGrippingHandCap(heldHandPos, u, gloveColor, actionGlow, actionGlowColor)
         }
 
         // Articulated 2-segment legs & angled boots
@@ -550,13 +567,29 @@ internal fun DrawScope.drawHero(
         } // end head translate transform
     } // end torso squash/lean transform
 
-    // Front-layer articulated arms & gloved hands (punching, swinging, aiming, casting!)
+    // Front-layer articulated arms, held weapon, & gripping gloved hand
     if (tpScaleX > 0.25f) {
         if (pose.leftArmInFront) {
             drawArticulatedArm(pose.leftShoulder, pose.leftElbow, pose.leftHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
         }
         if (pose.rightArmInFront) {
             drawArticulatedArm(pose.rightShoulder, pose.rightElbow, pose.rightHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
+        }
+        if (primaryWeapon != null &&
+            ((pose.heldWeaponUseRight && pose.rightArmInFront) || (!pose.heldWeaponUseRight && pose.leftArmInFront))
+        ) {
+            drawWeaponIconWorld(
+                w = primaryWeapon,
+                wx = heldHandPos.x,
+                wy = heldHandPos.y,
+                u = u,
+                worldTime = engine.worldTime,
+                isHeldInHand = true,
+                heldDegOverride = pose.heldWeaponDeg,
+                swingSign = engine.heroSwingSign,
+            )
+            // Re-draw gripping glove cap over the handle so fingers visibly wrap around the weapon
+            drawGrippingHandCap(heldHandPos, u, gloveColor, actionGlow, actionGlowColor)
         }
     }
 
@@ -615,285 +648,141 @@ internal fun DrawScope.drawWeaponIconWorld(
     wy: Float,
     u: Float,
     worldTime: Float,
+    isHeldInHand: Boolean = false,
+    heldDegOverride: Float? = null,
+    swingSign: Float = 1f,
 ) {
-    val deg = (w.aimAngle * 180f / PI.toFloat()) - 90f
+    val baseDeg = heldDegOverride ?: (180f - (w.aimAngle * 180f / PI.toFloat()))
     val accent = Color(w.type.accentHex)
     val punch = if (w.swingProgress > 0f) sin(w.swingProgress * PI.toFloat()) else 0f
+    val baseCd = (w.type.cd * w.rarity.cooldownMult).coerceAtLeast(0.12f)
+    val chargeRatio = (1f - (w.timer / baseCd)).coerceIn(0f, 1f)
+
+    // Subtle weightless hover & banking lean on secondary orbiting weapons
+    val hoverBob = if (isHeldInHand) 0f else sin(worldTime * 4.8f + w.id * 1.9f) * u * 0.085f
+    val orbitLean = if (isHeldInHand) 0f else sin(worldTime * 3.1f + w.id * 1.4f) * 6.5f
+    val swingBoost = if (!isHeldInHand && w.swingProgress > 0f) (punch * 115f - 48f) * swingSign else 0f
+    val deg = baseDeg + orbitLean + when (w.type) {
+        WeaponType.BAT, WeaponType.SCYTHE, WeaponType.HAMMER, WeaponType.THUNDER_AXE,
+        WeaponType.KATANA, WeaponType.WHIP -> swingBoost
+        else -> 0f
+    }
+
+    val gripShift = if (isHeldInHand) weaponGripShiftFactor(w.type) * u else 0f
+    val gripRad = deg * (PI.toFloat() / 180f)
+    // Shift origin forward along the weapon's rotated "-Y" axis so the handle sits locked inside the fist
+    val anchorX = wx + sin(gripRad) * gripShift
+    val anchorY = wy - cos(gripRad) * gripShift + hoverBob
+
     val thrustSign = when (w.type) {
         WeaponType.SHOTGUN, WeaponType.SLINGSHOT, WeaponType.CROSSBOW, WeaponType.CANNON -> -0.24f
+        WeaponType.SPEAR, WeaponType.ICE_LANCE, WeaponType.DRILL -> 0.56f
         else -> 0.42f
     }
-    val awx = wx + sin(w.aimAngle) * punch * u * thrustSign
-    val awy = wy + cos(w.aimAngle) * punch * u * thrustSign * 0.72f
-    val swingBoost = if (w.swingProgress > 0f) punch * 110f - 45f else 0f
+    val awx = if (isHeldInHand) anchorX else anchorX + sin(w.aimAngle) * punch * u * thrustSign
+    val awy = if (isHeldInHand) anchorY else anchorY + cos(w.aimAngle) * punch * u * thrustSign * 0.72f
 
-    // Subtle rarity aura behind T2/T3/T4/EVO weapons
+    // Rarity / EVO luminous halo & orbiting star sparks
     if (w.rarity != Rarity.COMMON) {
-        val glowAlpha = 0.18f + w.rarity.tier * 0.07f
-        drawCircle(w.rarity.color.copy(alpha = glowAlpha), radius = u * 0.65f, center = Offset(awx, awy))
+        val glowAlpha = 0.16f + w.rarity.tier * 0.065f
+        drawCircle(w.rarity.color.copy(alpha = glowAlpha), radius = u * 0.64f, center = Offset(awx, awy))
         if (w.rarity == Rarity.AWAKENED) {
-            drawCircle(w.rarity.color.copy(alpha = 0.75f), radius = u * 0.74f, center = Offset(awx, awy), style = Stroke(2.4f))
-        }
-    }
-    if (w.swingProgress > 0.25f) {
-        drawCircle(accent.copy(alpha = w.swingProgress * 0.35f), radius = u * (0.72f + punch * 0.25f), center = Offset(awx, awy), style = Stroke(3.2f))
-    }
-
-    when (w.type) {
-        WeaponType.BAT -> {
-            withTransform({ rotate(deg + swingBoost, Offset(awx, awy)) }) {
-                if (punch > 0.15f) {
-                    drawArc(
-                        color = accent.copy(alpha = punch * 0.55f),
-                        startAngle = -140f,
-                        sweepAngle = 95f,
-                        useCenter = false,
-                        topLeft = Offset(awx - u * 0.9f, awy - u * 0.9f),
-                        size = Size(u * 1.8f, u * 1.8f),
-                        style = Stroke(width = 5f, cap = StrokeCap.Round),
-                    )
-                }
-                val batBrush = Brush.horizontalGradient(
-                    colors = listOf(accent.tint(0.35f), accent, accent.shade(0.65f)),
-                    startX = awx - u * 0.16f,
-                    endX = awx + u * 0.16f,
+            val evoPulse = 1f + sin(worldTime * 7f + w.id) * 0.09f
+            drawCircle(w.rarity.color.copy(alpha = 0.78f), radius = u * 0.74f * evoPulse, center = Offset(awx, awy), style = Stroke(2.4f))
+            for (k in 0 until 3) {
+                val sa = worldTime * 4.2f + k * (2f * PI.toFloat() / 3f) + w.id
+                drawCircle(
+                    color = Color(0xFFFFE066),
+                    radius = (u * 0.075f).coerceAtLeast(2.2f),
+                    center = Offset(awx + cos(sa) * u * 0.74f * evoPulse, awy + sin(sa) * u * 0.74f * evoPulse),
                 )
-                drawRoundRect(batBrush, Offset(awx - u * 0.16f, awy - u * 0.78f), Size(u * 0.32f, u * 1.18f), CornerRadius(u * 0.15f))
-                drawRoundRect(Ink, Offset(awx - u * 0.16f, awy - u * 0.78f), Size(u * 0.32f, u * 1.18f), CornerRadius(u * 0.15f), style = Stroke(2.2f))
-                drawRect(Color(0xFFE2E8F0), Offset(awx - u * 0.16f, awy - u * 0.48f), Size(u * 0.32f, u * 0.12f))
-                drawRoundRect(Color(0xFF78350F), Offset(awx - u * 0.09f, awy + u * 0.12f), Size(u * 0.18f, u * 0.36f), CornerRadius(u * 0.06f))
-            }
-        }
-
-        WeaponType.SLINGSHOT -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                val drawPull = u * (0.22f - punch * 0.16f)
-                drawLine(Color(0xFF78350F), Offset(awx, awy + u * 0.30f), Offset(awx, awy - u * 0.06f), 6f, StrokeCap.Round)
-                drawLine(Color(0xFF92400E), Offset(awx, awy - u * 0.06f), Offset(awx - u * 0.28f, awy - u * 0.40f), 4.5f, StrokeCap.Round)
-                drawLine(Color(0xFF92400E), Offset(awx, awy - u * 0.06f), Offset(awx + u * 0.28f, awy - u * 0.40f), 4.5f, StrokeCap.Round)
-                drawLine(accent, Offset(awx - u * 0.28f, awy - u * 0.38f), Offset(awx, awy - drawPull), 2.8f)
-                drawLine(accent, Offset(awx + u * 0.28f, awy - u * 0.38f), Offset(awx, awy - drawPull), 2.8f)
-                drawCircle(Color(0xFFFEF08A), radius = u * (0.10f + punch * 0.06f), center = Offset(awx, awy - drawPull))
-            }
-        }
-
-        WeaponType.AURA -> {
-            val pulse = 0.88f + sin(worldTime * 8f) * 0.12f + punch * 0.35f
-            drawCircle(accent.copy(alpha = 0.25f + punch * 0.25f), radius = u * 0.48f * pulse, center = Offset(wx, wy))
-            withTransform({ rotate(worldTime * (120f + punch * 240f), Offset(wx, wy)) }) {
-                drawCircle(accent, radius = u * 0.34f * pulse, center = Offset(wx, wy), style = Stroke(3f))
-                for (k in 0 until 4) {
-                    val a = k * (PI.toFloat() / 2f)
-                    drawCircle(Color.White, radius = u * 0.07f, center = Offset(wx + cos(a) * u * 0.34f * pulse, wy + sin(a) * u * 0.34f * pulse))
-                }
-            }
-        }
-
-        WeaponType.BOOMERANG -> {
-            withTransform({ rotate(worldTime * 420f + punch * 220f, Offset(awx, awy)) }) {
-                val p = Path().apply {
-                    moveTo(awx - u * 0.40f, awy + u * 0.16f)
-                    quadraticTo(awx, awy - u * 0.40f, awx + u * 0.42f, awy + u * 0.16f)
-                    quadraticTo(awx, awy - u * 0.10f, awx - u * 0.40f, awy + u * 0.16f)
-                    close()
-                }
-                drawPath(p, accent)
-                drawPath(p, Ink, style = Stroke(2.2f))
-                drawCircle(Color.White, radius = u * 0.07f, center = Offset(awx, awy - u * 0.18f))
-            }
-        }
-
-        WeaponType.SHOTGUN -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                if (punch > 0.25f) {
-                    drawCircle(Color(0xFFFDE047).copy(alpha = punch * 0.75f), radius = u * 0.24f * punch, center = Offset(awx, awy - u * 0.74f))
-                }
-                drawRoundRect(Color(0xFF334155), Offset(awx - u * 0.15f, awy - u * 0.62f), Size(u * 0.30f, u * 0.94f), CornerRadius(u * 0.06f))
-                drawLine(Color(0xFF94A3B8), Offset(awx - u * 0.05f, awy - u * 0.58f), Offset(awx - u * 0.05f, awy - u * 0.10f), 2.5f)
-                drawRoundRect(accent, Offset(awx - u * 0.17f, awy - u * 0.08f), Size(u * 0.34f, u * 0.24f), CornerRadius(u * 0.04f))
-                drawRoundRect(Color(0xFF78350F), Offset(awx - u * 0.11f, awy + u * 0.14f), Size(u * 0.22f, u * 0.26f), CornerRadius(u * 0.05f))
-                drawRoundRect(Ink, Offset(awx - u * 0.15f, awy - u * 0.62f), Size(u * 0.30f, u * 0.94f), CornerRadius(u * 0.06f), style = Stroke(2.2f))
-            }
-        }
-
-        WeaponType.LIGHTNING -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF334155), Offset(awx, awy + u * 0.40f), Offset(awx, awy - u * 0.34f), 5f, StrokeCap.Round)
-                drawCircle(Color(0xFFF59E0B), radius = u * 0.16f, center = Offset(awx, awy - u * 0.22f))
-                drawCircle(accent.copy(alpha = 0.45f + punch * 0.35f), radius = u * (0.28f + punch * 0.14f), center = Offset(awx, awy - u * 0.44f))
-                drawCircle(accent, radius = u * 0.19f, center = Offset(awx, awy - u * 0.44f))
-                drawCircle(Color.White, radius = u * 0.09f, center = Offset(awx, awy - u * 0.44f))
-            }
-        }
-
-        WeaponType.FIREWAND -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF78350F), Offset(awx, awy + u * 0.40f), Offset(awx, awy - u * 0.30f), 5f, StrokeCap.Round)
-                drawCircle(accent.copy(alpha = 0.42f + punch * 0.35f), radius = u * (0.30f + punch * 0.14f), center = Offset(awx, awy - u * 0.40f))
-                drawCircle(accent, radius = u * 0.21f, center = Offset(awx, awy - u * 0.40f))
-                drawCircle(Color(0xFFFDE047), radius = u * 0.11f, center = Offset(awx, awy - u * 0.40f))
-            }
-        }
-
-        WeaponType.SAW -> {
-            withTransform({ rotate(worldTime * (560f + punch * 380f), Offset(wx, wy)) }) {
-                val r = u * (0.38f + punch * 0.09f)
-                for (t in 0 until 8) {
-                    val a = t * (PI.toFloat() / 4f)
-                    drawLine(
-                        Color(0xFFCBD5E1),
-                        Offset(wx + cos(a) * r * 0.72f, wy + sin(a) * r * 0.72f),
-                        Offset(wx + cos(a) * r * 1.32f, wy + sin(a) * r * 1.32f),
-                        4.5f,
-                    )
-                }
-                drawCircle(accent, radius = r, center = Offset(wx, wy))
-                drawCircle(Color(0xFFEF4444), radius = r * 0.38f, center = Offset(wx, wy))
-                drawCircle(Color(0xFF1E293B), radius = r * 0.16f, center = Offset(wx, wy))
-                drawCircle(Ink, radius = r, center = Offset(wx, wy), style = Stroke(2.2f))
-            }
-        }
-
-        WeaponType.SPEAR, WeaponType.ICE_LANCE -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF64748B), Offset(awx, awy + u * 0.50f), Offset(awx, awy - u * 0.36f), 4.5f, StrokeCap.Round)
-                val tip = Path().apply {
-                    moveTo(awx, awy - u * 0.88f)
-                    lineTo(awx + u * 0.18f, awy - u * 0.32f)
-                    lineTo(awx - u * 0.18f, awy - u * 0.32f)
-                    close()
-                }
-                drawPath(tip, accent); drawPath(tip, Ink, style = Stroke(2f))
-            }
-        }
-
-        WeaponType.FROST_STAFF, WeaponType.METEOR_ROD, WeaponType.SOLAR_ORB -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF475569), Offset(awx, awy + u * 0.44f), Offset(awx, awy - u * 0.28f), 5f, StrokeCap.Round)
-                drawCircle(accent.copy(alpha = 0.40f + punch * 0.3f), radius = u * 0.30f, center = Offset(awx, awy - u * 0.44f))
-                drawCircle(accent, radius = u * 0.20f, center = Offset(awx, awy - u * 0.44f))
-                drawCircle(Color.White, radius = u * 0.09f, center = Offset(awx, awy - u * 0.44f))
-            }
-        }
-
-        WeaponType.SCYTHE -> {
-            withTransform({ rotate(deg + swingBoost, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF475569), Offset(awx, awy + u * 0.50f), Offset(awx, awy - u * 0.55f), 4.5f, StrokeCap.Round)
-                val blade = Path().apply {
-                    moveTo(awx, awy - u * 0.55f)
-                    quadraticTo(awx + u * 0.72f, awy - u * 0.66f, awx + u * 0.68f, awy - u * 0.08f)
-                    quadraticTo(awx + u * 0.36f, awy - u * 0.40f, awx, awy - u * 0.38f)
-                    close()
-                }
-                drawPath(blade, accent); drawPath(blade, Ink, style = Stroke(2f))
-            }
-        }
-
-        WeaponType.CHAKRAM, WeaponType.SHURIKEN -> {
-            withTransform({ rotate(worldTime * 520f + punch * 220f, Offset(awx, awy)) }) {
-                val r = u * 0.36f
-                if (w.type == WeaponType.CHAKRAM) {
-                    drawCircle(accent, radius = r, center = Offset(awx, awy), style = Stroke(5f))
-                    drawCircle(Color.White, radius = r * 0.55f, center = Offset(awx, awy), style = Stroke(2f))
-                } else {
-                    for (k in 0 until 4) {
-                        val a = k * (PI.toFloat() / 2f)
-                        val star = Path().apply {
-                            moveTo(awx, awy)
-                            lineTo(awx + cos(a - 0.3f) * r * 0.45f, awy + sin(a - 0.3f) * r * 0.45f)
-                            lineTo(awx + cos(a) * r * 1.2f, awy + sin(a) * r * 1.2f)
-                            lineTo(awx + cos(a + 0.3f) * r * 0.45f, awy + sin(a + 0.3f) * r * 0.45f)
-                            close()
-                        }
-                        drawPath(star, accent); drawPath(star, Ink, style = Stroke(1.6f))
-                    }
-                }
-            }
-        }
-
-        WeaponType.CROSSBOW -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF78350F), Offset(awx, awy + u * 0.40f), Offset(awx, awy - u * 0.45f), 5f, StrokeCap.Round)
-                drawLine(accent, Offset(awx - u * 0.46f, awy - u * 0.22f), Offset(awx + u * 0.46f, awy - u * 0.22f), 4.5f, StrokeCap.Round)
-                drawLine(Color.White, Offset(awx - u * 0.44f, awy - u * 0.22f), Offset(awx, awy + u * 0.04f), 2f)
-                drawLine(Color.White, Offset(awx + u * 0.44f, awy - u * 0.22f), Offset(awx, awy + u * 0.04f), 2f)
-            }
-        }
-
-        WeaponType.HAMMER, WeaponType.THUNDER_AXE -> {
-            withTransform({ rotate(deg + swingBoost, Offset(awx, awy)) }) {
-                drawLine(Color(0xFF78350F), Offset(awx, awy + u * 0.48f), Offset(awx, awy - u * 0.45f), 5f, StrokeCap.Round)
-                drawRoundRect(accent, Offset(awx - u * 0.34f, awy - u * 0.66f), Size(u * 0.68f, u * 0.34f), CornerRadius(u * 0.08f))
-                drawRoundRect(Ink, Offset(awx - u * 0.34f, awy - u * 0.66f), Size(u * 0.68f, u * 0.34f), CornerRadius(u * 0.08f), style = Stroke(2f))
-            }
-        }
-
-        WeaponType.POISON_FLASK -> {
-            drawCircle(accent, radius = u * 0.26f, center = Offset(awx, awy))
-            drawCircle(Ink, radius = u * 0.26f, center = Offset(awx, awy), style = Stroke(2f))
-            drawRect(Color(0xFF92400E), Offset(awx - u * 0.10f, awy - u * 0.38f), Size(u * 0.20f, u * 0.16f))
-        }
-
-        WeaponType.DAGGER, WeaponType.KATANA -> {
-            withTransform({ rotate(deg + swingBoost, Offset(awx, awy)) }) {
-                val len = if (w.type == WeaponType.KATANA) u * 0.92f else u * 0.62f
-                val blade = Path().apply {
-                    moveTo(awx, awy - len)
-                    lineTo(awx + u * 0.12f, awy + u * 0.10f)
-                    lineTo(awx - u * 0.12f, awy + u * 0.10f)
-                    close()
-                }
-                drawPath(blade, accent); drawPath(blade, Ink, style = Stroke(2f))
-                drawLine(Color(0xFF78350F), Offset(awx - u * 0.22f, awy + u * 0.12f), Offset(awx + u * 0.22f, awy + u * 0.12f), 4f)
-            }
-        }
-
-        WeaponType.LASER_BEAM, WeaponType.CANNON -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                drawRoundRect(Color(0xFF334155), Offset(awx - u * 0.20f, awy - u * 0.62f), Size(u * 0.40f, u * 0.92f), CornerRadius(u * 0.10f))
-                drawRoundRect(Ink, Offset(awx - u * 0.20f, awy - u * 0.62f), Size(u * 0.40f, u * 0.92f), CornerRadius(u * 0.10f), style = Stroke(2.2f))
-                drawCircle(accent, radius = u * 0.16f, center = Offset(awx, awy - u * 0.56f))
-            }
-        }
-
-        WeaponType.WHIP -> {
-            withTransform({ rotate(deg + swingBoost * 0.7f, Offset(awx, awy)) }) {
-                val p = Path().apply {
-                    moveTo(awx, awy + u * 0.40f)
-                    quadraticTo(awx + u * 0.42f, awy - u * 0.08f, awx - u * 0.18f, awy - u * 0.58f)
-                }
-                drawPath(p, accent, style = Stroke(5f, cap = StrokeCap.Round))
-                drawCircle(Color(0xFFFDE047), radius = u * 0.10f, center = Offset(awx - u * 0.18f, awy - u * 0.58f))
-            }
-        }
-
-        WeaponType.SHIELD_BASH -> {
-            drawRoundRect(accent, Offset(awx - u * 0.28f, awy - u * 0.34f), Size(u * 0.56f, u * 0.68f), CornerRadius(u * 0.22f))
-            drawRoundRect(Ink, Offset(awx - u * 0.28f, awy - u * 0.34f), Size(u * 0.56f, u * 0.68f), CornerRadius(u * 0.22f), style = Stroke(2.2f))
-            drawCircle(Color.White.copy(alpha = 0.75f), radius = u * 0.12f, center = Offset(awx, awy))
-        }
-
-        WeaponType.VOID_TOME -> {
-            drawRoundRect(accent.shade(0.7f), Offset(awx - u * 0.28f, awy - u * 0.36f), Size(u * 0.56f, u * 0.72f), CornerRadius(u * 0.08f))
-            drawRoundRect(Ink, Offset(awx - u * 0.28f, awy - u * 0.36f), Size(u * 0.56f, u * 0.72f), CornerRadius(u * 0.08f), style = Stroke(2.2f))
-            drawCircle(Color(0xFFF0ABFC), radius = u * 0.12f, center = Offset(awx, awy))
-        }
-
-        WeaponType.DRILL -> {
-            withTransform({ rotate(deg, Offset(awx, awy)) }) {
-                val cone = Path().apply {
-                    moveTo(awx, awy - u * 0.76f)
-                    lineTo(awx + u * 0.26f, awy + u * 0.12f)
-                    lineTo(awx - u * 0.26f, awy + u * 0.12f)
-                    close()
-                }
-                drawPath(cone, accent); drawPath(cone, Ink, style = Stroke(2f))
-                drawRoundRect(Color(0xFF334155), Offset(awx - u * 0.20f, awy + u * 0.12f), Size(u * 0.40f, u * 0.28f), CornerRadius(u * 0.06f))
             }
         }
     }
 
-    if (w.rarity != Rarity.COMMON) {
+    // Active attack motion trails & shock rings per weapon archetype
+    if (punch > 0.12f) {
+        when (w.type) {
+            WeaponType.BAT, WeaponType.SCYTHE, WeaponType.KATANA, WeaponType.DAGGER,
+            WeaponType.HAMMER, WeaponType.THUNDER_AXE, WeaponType.WHIP -> {
+                val trailCol = if (w.rarity == Rarity.AWAKENED) Color(0xFFFF4D6D) else accent
+                withTransform({ rotate(deg, Offset(awx, awy)) }) {
+                    val arcR = u * (0.86f + punch * 0.24f)
+                    val startA = if (swingSign >= 0f) -150f else -30f
+                    val sweepA = swingSign * 98f
+                    drawArc(
+                        color = trailCol.copy(alpha = punch * 0.56f),
+                        startAngle = startA,
+                        sweepAngle = sweepA,
+                        useCenter = false,
+                        topLeft = Offset(awx - arcR, awy - arcR),
+                        size = Size(arcR * 2f, arcR * 2f),
+                        style = Stroke(width = (u * 0.22f * punch).coerceAtLeast(3.5f), cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = Color.White.copy(alpha = punch * 0.72f),
+                        startAngle = startA,
+                        sweepAngle = sweepA * 0.85f,
+                        useCenter = false,
+                        topLeft = Offset(awx - arcR, awy - arcR),
+                        size = Size(arcR * 2f, arcR * 2f),
+                        style = Stroke(width = (u * 0.08f * punch).coerceAtLeast(1.8f), cap = StrokeCap.Round),
+                    )
+                }
+            }
+            WeaponType.SPEAR, WeaponType.ICE_LANCE, WeaponType.DRILL -> {
+                val tipX = awx + sin(gripRad) * u * (0.76f + punch * 0.22f)
+                val tipY = awy - cos(gripRad) * u * (0.76f + punch * 0.22f)
+                drawLine(
+                    brush = Brush.linearGradient(listOf(Color.Transparent, accent.copy(alpha = punch * 0.82f), Color.White.copy(alpha = punch)), Offset(awx, awy), Offset(tipX, tipY)),
+                    start = Offset(awx, awy),
+                    end = Offset(tipX, tipY),
+                    strokeWidth = (u * 0.14f * punch).coerceAtLeast(2.4f),
+                    cap = StrokeCap.Round,
+                )
+            }
+            WeaponType.SHOTGUN, WeaponType.CANNON, WeaponType.CROSSBOW, WeaponType.LASER_BEAM -> {
+                val muzX = awx + sin(gripRad) * u * 0.72f
+                val muzY = awy - cos(gripRad) * u * 0.72f
+                drawCircle(
+                    color = accent.copy(alpha = punch * 0.52f),
+                    radius = u * (0.28f + (1f - punch) * 0.26f),
+                    center = Offset(muzX, muzY),
+                    style = Stroke(width = (u * 0.08f).coerceAtLeast(1.8f)),
+                )
+            }
+            else -> {
+                if (!isHeldInHand) {
+                    drawCircle(
+                        color = accent.copy(alpha = punch * 0.42f),
+                        radius = u * (0.68f + punch * 0.26f),
+                        center = Offset(awx, awy),
+                        style = Stroke(3.0f),
+                    )
+                }
+            }
+        }
+    }
+
+    // Pop scale slightly at impact / fire apex for lively kinetic punch
+    val popScale = 1f + punch * 0.18f
+    withTransform({ scale(popScale, popScale, Offset(awx, awy)) }) {
+        drawWeaponArtwork(
+            type = w.type,
+            cx = awx,
+            cy = awy,
+            u = u,
+            deg = deg,
+            worldTime = worldTime,
+            punch = punch,
+            chargeRatio = chargeRatio,
+            swingSign = swingSign,
+            isUiIcon = false,
+            isEvolved = w.rarity == Rarity.AWAKENED,
+        )
+    }
+
+    if (!isHeldInHand && w.rarity != Rarity.COMMON) {
         drawCircle(w.rarity.color, radius = 4f, center = Offset(awx, awy + u * 0.52f))
         drawCircle(Ink, radius = 4f, center = Offset(awx, awy + u * 0.52f), style = Stroke(1.2f))
     }
@@ -946,15 +835,58 @@ internal fun DrawScope.drawEnemyEntity(
         }
     }
 
-    // Windup telegraph glow ring when mob is about to fire or slam
+    // Phase 2 Enraged Boss Aura Ring
+    if (e.isBoss && e.phase2) {
+        val ps = (u / 26f).coerceIn(0.85f, 2.2f)
+        val pulse = 1.0f + sin(worldTime * 9.0f + e.id) * 0.08f
+        drawOval(
+            color = Color(0xFFFF2D55).copy(alpha = 0.20f + 0.08f * sin(worldTime * 11f)),
+            topLeft = Offset(drawSx - r * 1.48f * pulse, drawSy - r * 0.42f * pulse),
+            size = Size(r * 2.96f * pulse, r * 0.84f * pulse),
+        )
+        drawOval(
+            color = Color(0xFFFF4D6D).copy(alpha = 0.90f),
+            topLeft = Offset(drawSx - r * 1.38f * pulse, drawSy - r * 0.38f * pulse),
+            size = Size(r * 2.76f * pulse, r * 0.76f * pulse),
+            style = Stroke(width = 3.2f * ps),
+        )
+        drawOval(
+            color = Color(0xFFFFE066).copy(alpha = 0.65f),
+            topLeft = Offset(drawSx - r * 1.16f * (2f - pulse), drawSy - r * 0.31f * (2f - pulse)),
+            size = Size(r * 2.32f * (2f - pulse), r * 0.62f * (2f - pulse)),
+            style = Stroke(width = 1.6f * ps),
+        )
+    }
+
+    // Sharper windup telegraph glow ring when mob is about to fire or slam
     if (e.windupAnim > 0.08f) {
         val warnCol = if (e.def.ranged) Color(0xFFFDE047) else Color(0xFFFF4D6D)
+        val charge = e.windupAnim.coerceIn(0f, 1f)
+        val outerR = r * (1.02f + (1f - charge) * 0.42f)
         drawCircle(
-            color = warnCol.copy(alpha = e.windupAnim * 0.45f),
-            radius = r * (1.05f + (1f - e.windupAnim) * 0.35f),
+            color = warnCol.copy(alpha = charge * 0.22f),
+            radius = r * (0.95f * charge + 0.25f),
             center = Offset(drawSx, y),
-            style = Stroke(width = 3.2f),
         )
+        drawCircle(
+            color = warnCol.copy(alpha = (0.35f + charge * 0.60f).coerceAtMost(0.95f)),
+            radius = outerR,
+            center = Offset(drawSx, y),
+            style = Stroke(width = 2.6f + charge * 2.2f),
+        )
+        if (e.def.ranged && charge > 0.45f) {
+            drawCircle(
+                color = Color(0xFFFEF08A).copy(alpha = charge),
+                radius = (r * 0.16f).coerceAtLeast(3.5f),
+                center = Offset(drawSx, y - r * 1.18f),
+            )
+            drawCircle(
+                color = Ink,
+                radius = (r * 0.16f).coerceAtLeast(3.5f),
+                center = Offset(drawSx, y - r * 1.18f),
+                style = Stroke(1.3f),
+            )
+        }
     }
 
     // Foreshortened directional SE 2.5D contact shadow (sits on ground or on top of climbed wall)
@@ -1051,6 +983,27 @@ internal fun DrawScope.drawEnemyEntity(
             cornerRadius = CornerRadius(r * 0.28f),
             style = Stroke(width = 2.4f),
         )
+    }
+
+    // Compact elemental status badges above enemy (Fire, Frost, Poison, Shock, Void)
+    if (e.fireTimer > 0f || e.freezeTimer > 0f || e.poisonTimer > 0f || e.shockTimer > 0f || e.voidTimer > 0f) {
+        val ps = (u / 26f).coerceIn(0.85f, 2.2f)
+        val dotColors = buildList {
+            if (e.fireTimer > 0f) add(Color(0xFFFF6B35))
+            if (e.freezeTimer > 0f) add(Color(0xFF38BDF8))
+            if (e.poisonTimer > 0f) add(Color(0xFF84CC16))
+            if (e.shockTimer > 0f) add(Color(0xFFFACC15))
+            if (e.voidTimer > 0f) add(Color(0xFFA855F7))
+        }
+        val dotR = 3.2f * ps
+        val spacing = dotR * 2.6f
+        val startX = drawSx - ((dotColors.size - 1) * spacing) * 0.5f
+        val badgeY = if (e.isBoss) y - r * 1.48f else y - r * (if (e.isElite) 1.72f else 1.24f) - 8f * ps
+        dotColors.forEachIndexed { idx, col ->
+            val cx = startX + idx * spacing
+            drawCircle(Ink, radius = dotR + 1.1f * ps, center = Offset(cx, badgeY))
+            drawCircle(col, radius = dotR, center = Offset(cx, badgeY))
+        }
     }
 
     if (!e.isBoss && ((e.hp < e.maxHp && e.maxHp >= 35f) || e.isElite || e.isGoblin)) {

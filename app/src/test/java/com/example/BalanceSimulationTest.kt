@@ -3,11 +3,14 @@ package com.example
 import com.example.audio.NoOpPcmAudioSinkFactory
 import com.example.audio.SoundEngine
 import com.example.data.PlayerRecords
+import com.example.game.DailyAndCodex
+import com.example.game.DailyModifier
 import com.example.game.GameCatalog
 import com.example.game.GameEngine
 import com.example.game.GameScreen
 import com.example.game.HeroAction
 import com.example.game.HeroType
+import com.example.game.WeaponElement
 import com.example.game.WeaponType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -92,5 +95,48 @@ class BalanceSimulationTest {
         engine.triggerSlam()
         assertEquals(HeroAction.ABILITY, engine.heroAction)
         assertTrue(engine.playerSlamAnim > 0f)
+    }
+
+    @Test
+    fun dailyQuestsModifiersAndCodexSerializationWorkCleanly() {
+        for (day in 20000..20007) {
+            val quests = DailyAndCodex.dailyQuestsForDay(day)
+            assertEquals(3, quests.size)
+            assertEquals(3, quests.map { it.metric }.toSet().size)
+            assertTrue(quests.all { it.target > 0 && it.rewardSilver > 0 })
+        }
+
+        val mods = (0 until DailyModifier.entries.size).map { DailyAndCodex.dailyModifierForDay(100 + it) }.toSet()
+        assertEquals(DailyModifier.entries.size, mods.size)
+
+        assertEquals(WeaponElement.FIRE, DailyAndCodex.weaponElement(WeaponType.FIREWAND))
+        assertEquals(WeaponElement.FROST, DailyAndCodex.weaponElement(WeaponType.FROST_STAFF))
+        assertEquals(WeaponElement.LIGHTNING, DailyAndCodex.weaponElement(WeaponType.LIGHTNING))
+        assertEquals(WeaponElement.POISON, DailyAndCodex.weaponElement(WeaponType.POISON_FLASK))
+        assertEquals(WeaponElement.VOID, DailyAndCodex.weaponElement(WeaponType.VOID_TOME))
+
+        val rawMap = mapOf("blob" to 12, "spitter" to 4, "zero" to 0)
+        val encoded = DailyAndCodex.encodeIntMap(rawMap)
+        assertEquals(mapOf("blob" to 12, "spitter" to 4), DailyAndCodex.decodeIntMap(encoded))
+
+        val engine = makeEngine()
+        engine.toggleDailyChallenge()
+        assertTrue(engine.hudState.value.dailyChallengeActive)
+        engine.startNewRun(HeroType.NEXI)
+        assertTrue(engine.hudState.value.dailySilverMult > 1f)
+        assertTrue(engine.hudState.value.dailyModifierName != null)
+
+        // Camera mouse-wheel zoom in/out clamping & smooth interpolation
+        assertEquals(1.0f, engine.cameraZoom, 0.001f)
+        engine.adjustCameraZoom(-1f)
+        assertTrue(engine.targetCameraZoom > 1.0f)
+        repeat(10) { engine.adjustCameraZoom(-1f) }
+        assertEquals(1.85f, engine.targetCameraZoom, 0.001f)
+        repeat(20) { engine.adjustCameraZoom(1f) }
+        assertEquals(0.55f, engine.targetCameraZoom, 0.001f)
+        engine.update(0.05f)
+        assertTrue(engine.cameraZoom < 1.0f)
+        engine.resetCameraZoom()
+        assertEquals(1.0f, engine.targetCameraZoom, 0.001f)
     }
 }

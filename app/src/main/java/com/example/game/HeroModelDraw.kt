@@ -63,6 +63,8 @@ internal data class HeroRigPose(
     val rightArmInFront: Boolean,
     val footPitchLeft: Float,
     val footPitchRight: Float,
+    val heldWeaponUseRight: Boolean,
+    val heldWeaponDeg: Float,
 )
 
 /** Computes articulated 2-segment limb targets for every action state. */
@@ -178,6 +180,9 @@ internal fun computeHeroRigPose(
     var leftInFront = false
     var rightInFront = true
     var torsoLeanDeg = facingX * 9f * move
+    var heldUseRight = facingX >= -0.1f
+    val aimDeg = aim * 180f / PI.toFloat()
+    var heldWeaponDeg = if (heldUseRight) 42f else -42f
 
     when {
         dashing -> {
@@ -189,8 +194,10 @@ internal fun computeHeroRigPose(
             rightElbow = Offset(rightShoulder.x + backX * u * 0.30f + u * 0.14f, rightShoulder.y + backY * u * 0.14f + u * 0.12f)
             rightHand = Offset(rightElbow.x + backX * u * 0.32f + u * 0.12f, rightElbow.y + backY * u * 0.14f - u * 0.04f)
             torsoLeanDeg = engine.dashDirX * 22f
-            leftInFront = false
-            rightInFront = false
+            leftInFront = engine.dashDirX < 0f
+            rightInFront = engine.dashDirX >= 0f
+            heldUseRight = engine.dashDirX >= 0f
+            heldWeaponDeg = -engine.dashDirX * 72f
         }
 
         slam > 0.05f || (engine.heroAction == HeroAction.ABILITY && cast > 0.1f) -> {
@@ -206,13 +213,18 @@ internal fun computeHeroRigPose(
             torsoLeanDeg = facingX * 6f
             leftInFront = true
             rightInFront = true
+            heldUseRight = true
+            heldWeaponDeg = if (slam > 0.55f) 18f else 115f
         }
 
         engine.heroAction == HeroAction.SHOOT && (atk > 0.08f || recoil > 0.05f) -> {
-            // Crisp aimed shooting stance with kickback recoil & off-hand brace
+            // Crisp aimed shooting / javelin thrust stance with recoil or forward lunge
+            val primaryType = engine.weapons.firstOrNull()?.type
+            val isThrownLance = primaryType == WeaponType.SPEAR || primaryType == WeaponType.ICE_LANCE ||
+                primaryType == WeaponType.BOOMERANG || primaryType == WeaponType.CHAKRAM || primaryType == WeaponType.SHURIKEN
             val aimRight = aimX >= 0f
-            val kick = recoil * u * 0.24f
-            val reach = u * 0.86f - kick
+            val kick = if (isThrownLance) -sin(recoil * PI.toFloat()) * u * 0.28f else recoil * u * 0.24f
+            val reach = u * 0.84f - kick
             val dir = Offset(aimX, aimY)
             val targetHand = Offset(
                 (if (aimRight) rightShoulder.x else leftShoulder.x) + dir.x * reach,
@@ -237,10 +249,12 @@ internal fun computeHeroRigPose(
                 leftInFront = true
                 rightInFront = true
             }
-            if (recoil > 0.28f) {
-                muzzlePos = Offset(targetHand.x + dir.x * u * 0.26f, targetHand.y + dir.y * u * 0.26f)
+            if (!isThrownLance && recoil > 0.28f) {
+                muzzlePos = Offset(targetHand.x + dir.x * u * 0.28f, targetHand.y + dir.y * u * 0.28f)
             }
-            torsoLeanDeg = -aimX * (10f * recoil)
+            torsoLeanDeg = if (isThrownLance) aimX * (10f * recoil) else -aimX * (10f * recoil)
+            heldUseRight = aimRight
+            heldWeaponDeg = 180f - aimDeg
         }
 
         engine.heroAction == HeroAction.CAST && cast > 0.08f -> {
@@ -256,46 +270,119 @@ internal fun computeHeroRigPose(
             torsoLeanDeg = aimX * 7f * lift
             leftInFront = true
             rightInFront = true
+            heldUseRight = aimX >= 0f
+            heldWeaponDeg = if (heldUseRight) 22f else -22f
         }
 
         engine.heroAction == HeroAction.MELEE && atk > 0.05f -> {
-            // Alternating left/right wide melee combo sweep
+            val primaryType = engine.weapons.firstOrNull()?.type
+            val isThrust = primaryType == WeaponType.DRILL || primaryType == WeaponType.SPEAR || primaryType == WeaponType.ICE_LANCE
             val progress = 1f - atk
-            val sweepAngle = aim + swingSign * (-1.35f + progress * 2.75f)
-            val sx = sin(sweepAngle)
-            val sy = cos(sweepAngle) * 0.70f
-            val useRight = swingSign >= 0f
-            val leadLen = u * (0.72f + atkWave * 0.22f)
-            if (useRight) {
-                rightElbow = Offset(rightShoulder.x + sx * leadLen * 0.54f, rightShoulder.y + sy * leadLen * 0.54f)
-                rightHand = Offset(rightShoulder.x + sx * leadLen, rightShoulder.y + sy * leadLen)
-                // Off-hand counter-balances back
-                leftElbow = Offset(leftShoulder.x - sx * u * 0.24f - u * 0.10f, leftShoulder.y + u * 0.14f)
-                leftHand = Offset(leftElbow.x - sx * u * 0.22f - u * 0.12f, leftElbow.y + u * 0.08f)
-                rightInFront = true
-                leftInFront = false
+            if (isThrust) {
+                // Snappy windup pullback -> piercing forward thrust lunge
+                val useRight = aimX >= 0f
+                val thrustWave = sin(progress * PI.toFloat())
+                val reach = u * (0.48f + thrustWave * 0.56f)
+                val sx = aimX
+                val sy = aimY
+                if (useRight) {
+                    rightElbow = Offset(rightShoulder.x + sx * reach * 0.52f, rightShoulder.y + sy * reach * 0.52f + u * 0.08f)
+                    rightHand = Offset(rightShoulder.x + sx * reach, rightShoulder.y + sy * reach)
+                    leftElbow = Offset(leftShoulder.x - sx * u * 0.20f - u * 0.08f, leftShoulder.y + u * 0.18f)
+                    leftHand = Offset(leftElbow.x - sx * u * 0.18f, leftElbow.y + u * 0.10f)
+                    rightInFront = true
+                    leftInFront = false
+                } else {
+                    leftElbow = Offset(leftShoulder.x + sx * reach * 0.52f, leftShoulder.y + sy * reach * 0.52f + u * 0.08f)
+                    leftHand = Offset(leftShoulder.x + sx * reach, leftShoulder.y + sy * reach)
+                    rightElbow = Offset(rightShoulder.x - sx * u * 0.20f + u * 0.08f, rightShoulder.y + u * 0.18f)
+                    rightHand = Offset(rightElbow.x - sx * u * 0.18f, rightElbow.y + u * 0.10f)
+                    leftInFront = true
+                    rightInFront = false
+                }
+                torsoLeanDeg = aimX * 15f * thrustWave
+                heldUseRight = useRight
+                heldWeaponDeg = 180f - aimDeg
             } else {
-                leftElbow = Offset(leftShoulder.x + sx * leadLen * 0.54f, leftShoulder.y + sy * leadLen * 0.54f)
-                leftHand = Offset(leftShoulder.x + sx * leadLen, leftShoulder.y + sy * leadLen)
-                rightElbow = Offset(rightShoulder.x - sx * u * 0.24f + u * 0.10f, rightShoulder.y + u * 0.14f)
-                rightHand = Offset(rightElbow.x - sx * u * 0.22f + u * 0.12f, rightElbow.y + u * 0.08f)
-                leftInFront = true
-                rightInFront = false
+                // Eased wide melee combo sweep with brief anticipation -> explosive cleave
+                val eased = if (progress < 0.20f) {
+                    -(progress / 0.20f) * 0.18f
+                } else {
+                    val t = ((progress - 0.20f) / 0.80f).coerceIn(0f, 1f)
+                    -0.18f + (1f - (1f - t) * (1f - t)) * 1.18f
+                }
+                val sweepAngle = aim + swingSign * (-1.38f + eased * 2.86f)
+                val sx = sin(sweepAngle)
+                val sy = cos(sweepAngle) * 0.70f
+                val useRight = swingSign >= 0f
+                val leadLen = u * (0.74f + atkWave * 0.24f)
+                if (useRight) {
+                    rightElbow = Offset(rightShoulder.x + sx * leadLen * 0.54f, rightShoulder.y + sy * leadLen * 0.54f)
+                    rightHand = Offset(rightShoulder.x + sx * leadLen, rightShoulder.y + sy * leadLen)
+                    // Off-hand counter-balances back
+                    leftElbow = Offset(leftShoulder.x - sx * u * 0.24f - u * 0.10f, leftShoulder.y + u * 0.14f)
+                    leftHand = Offset(leftElbow.x - sx * u * 0.22f - u * 0.12f, leftElbow.y + u * 0.08f)
+                    rightInFront = true
+                    leftInFront = false
+                } else {
+                    leftElbow = Offset(leftShoulder.x + sx * leadLen * 0.54f, leftShoulder.y + sy * leadLen * 0.54f)
+                    leftHand = Offset(leftShoulder.x + sx * leadLen, leftShoulder.y + sy * leadLen)
+                    rightElbow = Offset(rightShoulder.x - sx * u * 0.24f + u * 0.10f, rightShoulder.y + u * 0.14f)
+                    rightHand = Offset(rightElbow.x - sx * u * 0.22f + u * 0.12f, rightElbow.y + u * 0.08f)
+                    leftInFront = true
+                    rightInFront = false
+                }
+                torsoLeanDeg = aimX * 14f * atkWave + swingSign * 8f * atkWave
+                heldUseRight = useRight
+                heldWeaponDeg = 180f - (sweepAngle * 180f / PI.toFloat())
             }
-            torsoLeanDeg = aimX * 14f * atkWave + swingSign * 8f * atkWave
         }
 
         else -> {
-            // Athletic idle guard / pumping run cycle
-            val pump = cos(phase) * u * 0.28f * move
-            val pumpLift = sin(phase) * u * 0.08f * move
-            val sway = sin(engine.worldTime * 3.4f) * u * 0.04f * (1f - move)
-            leftElbow = Offset(leftShoulder.x - u * 0.16f, leftShoulder.y + u * 0.22f + pump * 0.45f)
-            leftHand = Offset(leftShoulder.x - u * 0.22f + facingX * u * 0.08f, leftShoulder.y + u * 0.40f + pump - pumpLift + sway)
-            rightElbow = Offset(rightShoulder.x + u * 0.16f, rightShoulder.y + u * 0.22f - pump * 0.45f)
-            rightHand = Offset(rightShoulder.x + u * 0.22f + facingX * u * 0.08f, rightShoulder.y + u * 0.40f - pump + pumpLift - sway)
-            leftInFront = pump < 0f || facingX < 0f
-            rightInFront = pump >= 0f || facingX >= 0f
+            // Athletic weapon-type-aware combat hold + pumping off-hand during run/idle
+            val pump = cos(phase) * u * 0.26f * move
+            val pumpLift = sin(phase) * u * 0.07f * move
+            val sway = sin(engine.worldTime * 3.4f) * u * 0.045f * (1f - move)
+            val primaryType = engine.weapons.firstOrNull()?.type
+            val holdRight = facingX >= -0.1f
+            if (primaryType != null) {
+                heldUseRight = holdRight
+                val bob = sin(phase * 2f) * u * 0.055f * move + sway * 0.7f
+                val guardAngle = when (primaryType) {
+                    WeaponType.SHOTGUN, WeaponType.CROSSBOW, WeaponType.CANNON,
+                    WeaponType.LASER_BEAM, WeaponType.SLINGSHOT -> 66f
+                    WeaponType.SPEAR, WeaponType.ICE_LANCE, WeaponType.FROST_STAFF,
+                    WeaponType.METEOR_ROD, WeaponType.SCYTHE, WeaponType.LIGHTNING, WeaponType.FIREWAND -> 24f
+                    WeaponType.SHIELD_BASH, WeaponType.VOID_TOME, WeaponType.SOLAR_ORB, WeaponType.AURA -> 14f
+                    else -> 40f
+                }
+                val idleTilt = sin(engine.worldTime * 2.6f) * 3.5f * (1f - move)
+                val runTilt = sin(phase) * 9.5f * move
+                if (holdRight) {
+                    rightElbow = Offset(rightShoulder.x + u * 0.22f, rightShoulder.y + u * 0.20f + bob)
+                    rightHand = Offset(rightShoulder.x + u * 0.42f, rightShoulder.y + u * 0.12f + bob)
+                    leftElbow = Offset(leftShoulder.x - u * 0.16f, leftShoulder.y + u * 0.22f + pump * 0.45f)
+                    leftHand = Offset(leftShoulder.x - u * 0.22f + facingX * u * 0.08f, leftShoulder.y + u * 0.40f + pump - pumpLift + sway)
+                    rightInFront = true
+                    leftInFront = pump < 0f
+                    heldWeaponDeg = guardAngle + runTilt + idleTilt
+                } else {
+                    leftElbow = Offset(leftShoulder.x - u * 0.22f, leftShoulder.y + u * 0.20f + bob)
+                    leftHand = Offset(leftShoulder.x - u * 0.42f, leftShoulder.y + u * 0.12f + bob)
+                    rightElbow = Offset(rightShoulder.x + u * 0.16f, rightShoulder.y + u * 0.22f - pump * 0.45f)
+                    rightHand = Offset(rightShoulder.x + u * 0.22f + facingX * u * 0.08f, rightShoulder.y + u * 0.40f - pump + pumpLift - sway)
+                    leftInFront = true
+                    rightInFront = pump >= 0f
+                    heldWeaponDeg = -(guardAngle + runTilt + idleTilt)
+                }
+            } else {
+                leftElbow = Offset(leftShoulder.x - u * 0.16f, leftShoulder.y + u * 0.22f + pump * 0.45f)
+                leftHand = Offset(leftShoulder.x - u * 0.22f + facingX * u * 0.08f, leftShoulder.y + u * 0.40f + pump - pumpLift + sway)
+                rightElbow = Offset(rightShoulder.x + u * 0.16f, rightShoulder.y + u * 0.22f - pump * 0.45f)
+                rightHand = Offset(rightShoulder.x + u * 0.22f + facingX * u * 0.08f, rightShoulder.y + u * 0.40f - pump + pumpLift - sway)
+                leftInFront = pump < 0f || facingX < 0f
+                rightInFront = pump >= 0f || facingX >= 0f
+            }
         }
     }
 
@@ -322,6 +409,8 @@ internal fun computeHeroRigPose(
         rightArmInFront = rightInFront,
         footPitchLeft = footPitchL,
         footPitchRight = footPitchR,
+        heldWeaponUseRight = heldUseRight,
+        heldWeaponDeg = heldWeaponDeg,
     )
 }
 
@@ -410,6 +499,17 @@ internal fun DrawScope.drawArticulatedArm(
     drawCircle(trimColor, radius = (u * 0.08f).coerceAtLeast(2f), center = wrist)
 
     // Rounded gloved hand / gauntlet fist
+    drawGrippingHandCap(hand, u, gloveColor, isActionGlow, glowColor)
+}
+
+/** Draws a gloved fist cap over a gripped weapon handle so fingers visibly wrap around it. */
+internal fun DrawScope.drawGrippingHandCap(
+    hand: Offset,
+    u: Float,
+    gloveColor: Color,
+    isActionGlow: Boolean = false,
+    glowColor: Color = gloveColor,
+) {
     val handR = (u * 0.165f).coerceAtLeast(3.8f)
     if (isActionGlow) {
         drawCircle(glowColor.copy(alpha = 0.40f), radius = handR * 1.55f, center = hand)
@@ -604,32 +704,45 @@ internal fun DrawScope.drawHeroActionVfx(
     val recoil = engine.heroRecoilAnim.coerceIn(0f, 1f)
     val cast = engine.heroCastAnim.coerceIn(0f, 1f)
 
-    // 1. MELEE tapered two-layer crescent slash arc matching left/right combo sign
+    // 1. MELEE tapered two-layer crescent slash arc OR piercing thrust streak for lances/drills
     if (engine.heroAction == HeroAction.MELEE && atk > 0.08f) {
-        val atkDeg = (engine.playerAttackAngle * 180f / PI.toFloat()) - 90f
-        val progress = 1f - atk
-        val arcR = u * (1.58f + progress * 0.28f)
-        val sweep = engine.heroSwingSign * (110f + sin(atk * PI.toFloat()) * 42f)
-        val start = if (engine.heroSwingSign >= 0f) -145f else -35f
-        withTransform({ rotate(atkDeg, Offset(drawX, drawY - u * 0.14f)) }) {
-            drawArc(
-                color = actionColor.copy(alpha = atk * 0.85f),
-                startAngle = start,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = Offset(drawX - arcR, drawY - u * 0.14f - arcR),
-                size = Size(arcR * 2f, arcR * 2f),
-                style = Stroke(width = (u * 0.30f * atk).coerceAtLeast(4f), cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = Color.White.copy(alpha = atk * 0.90f),
-                startAngle = start,
-                sweepAngle = sweep * 0.92f,
-                useCenter = false,
-                topLeft = Offset(drawX - arcR, drawY - u * 0.14f - arcR),
-                size = Size(arcR * 2f, arcR * 2f),
-                style = Stroke(width = (u * 0.10f * atk).coerceAtLeast(1.8f), cap = StrokeCap.Round),
-            )
+        val primaryType = engine.weapons.firstOrNull()?.type
+        val isThrust = primaryType == WeaponType.DRILL || primaryType == WeaponType.SPEAR || primaryType == WeaponType.ICE_LANCE
+        if (isThrust) {
+            val aim = engine.playerAttackAngle
+            val ax = sin(aim)
+            val ay = cos(aim) * 0.70f
+            val tipDist = u * (1.25f + (1f - atk) * 1.10f)
+            val p1 = Offset(drawX + ax * u * 0.45f, drawY - u * 0.14f + ay * u * 0.45f)
+            val p2 = Offset(drawX + ax * tipDist, drawY - u * 0.14f + ay * tipDist)
+            drawLine(actionColor.copy(alpha = atk * 0.85f), p1, p2, strokeWidth = (u * 0.24f * atk).coerceAtLeast(3.5f), cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = atk * 0.92f), p1, p2, strokeWidth = (u * 0.09f * atk).coerceAtLeast(1.6f), cap = StrokeCap.Round)
+        } else {
+            val atkDeg = 180f - (engine.playerAttackAngle * 180f / PI.toFloat())
+            val progress = 1f - atk
+            val arcR = u * (1.58f + progress * 0.28f)
+            val sweep = engine.heroSwingSign * (110f + sin(atk * PI.toFloat()) * 42f)
+            val start = if (engine.heroSwingSign >= 0f) -145f else -35f
+            withTransform({ rotate(atkDeg, Offset(drawX, drawY - u * 0.14f)) }) {
+                drawArc(
+                    color = actionColor.copy(alpha = atk * 0.85f),
+                    startAngle = start,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(drawX - arcR, drawY - u * 0.14f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = Stroke(width = (u * 0.30f * atk).coerceAtLeast(4f), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = Color.White.copy(alpha = atk * 0.90f),
+                    startAngle = start,
+                    sweepAngle = sweep * 0.92f,
+                    useCenter = false,
+                    topLeft = Offset(drawX - arcR, drawY - u * 0.14f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = Stroke(width = (u * 0.10f * atk).coerceAtLeast(1.8f), cap = StrokeCap.Round),
+                )
+            }
         }
     }
 

@@ -581,6 +581,7 @@ fun LootBoxOverlay(
                                 type = w,
                                 borderColor = accent,
                                 modifier = Modifier.size(104.dp),
+                                animate = true,
                             )
                             Spacer(Modifier.height(14.dp))
                             Text(

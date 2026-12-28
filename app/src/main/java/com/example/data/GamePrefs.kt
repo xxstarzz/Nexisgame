@@ -37,6 +37,10 @@ data class PlayerRecords(
     val showKeyHints: Boolean = true,
     val joystickFixed: Boolean = false,
     val autoAim: Boolean = true,
+    val dailyDayKey: Int = 0,
+    val dailyProgress: Map<String, Int> = emptyMap(),
+    val dailyClaimedIds: Set<String> = emptySet(),
+    val codexKills: Map<String, Int> = emptyMap(),
 ) {
     fun heroUpgradeLevel(heroId: String): Int = heroLevels[heroId] ?: 0
 
@@ -71,6 +75,10 @@ class GamePrefsRepository(private val context: Context) {
         val SHOW_KEY_HINTS = booleanPreferencesKey("show_key_hints")
         val JOYSTICK_FIXED = booleanPreferencesKey("joystick_fixed")
         val AUTO_AIM = booleanPreferencesKey("auto_aim")
+        val DAILY_DAY_KEY = intPreferencesKey("daily_day_key")
+        val DAILY_PROGRESS = stringPreferencesKey("daily_progress")
+        val DAILY_CLAIMED_IDS = stringSetPreferencesKey("daily_claimed_ids")
+        val CODEX_KILLS = stringPreferencesKey("codex_kills")
     }
 
     val records: Flow<PlayerRecords> = context.spudDataStore.data.map { prefs ->
@@ -97,6 +105,10 @@ class GamePrefsRepository(private val context: Context) {
             showKeyHints = prefs[Keys.SHOW_KEY_HINTS] ?: true,
             joystickFixed = prefs[Keys.JOYSTICK_FIXED] ?: false,
             autoAim = prefs[Keys.AUTO_AIM] ?: true,
+            dailyDayKey = prefs[Keys.DAILY_DAY_KEY] ?: 0,
+            dailyProgress = com.example.game.DailyAndCodex.decodeIntMap(prefs[Keys.DAILY_PROGRESS]),
+            dailyClaimedIds = prefs[Keys.DAILY_CLAIMED_IDS] ?: emptySet(),
+            codexKills = com.example.game.DailyAndCodex.decodeIntMap(prefs[Keys.CODEX_KILLS]),
         )
     }
 
@@ -263,5 +275,56 @@ class GamePrefsRepository(private val context: Context) {
 
     suspend fun setAutoAim(enabled: Boolean) {
         context.spudDataStore.edit { it[Keys.AUTO_AIM] = enabled }
+    }
+
+    suspend fun recordRunProgress(
+        dayKey: Int,
+        kills: Int,
+        elites: Int,
+        crates: Int,
+        synergies: Int,
+        maxFloor: Int,
+        monsterKills: Map<String, Int>,
+    ) {
+        context.spudDataStore.edit { prefs ->
+            val prevDay = prefs[Keys.DAILY_DAY_KEY] ?: 0
+            val progress = if (prevDay == dayKey) {
+                com.example.game.DailyAndCodex.decodeIntMap(prefs[Keys.DAILY_PROGRESS]).toMutableMap()
+            } else {
+                prefs[Keys.DAILY_CLAIMED_IDS] = emptySet()
+                mutableMapOf()
+            }
+            if (kills > 0) progress["kills"] = (progress["kills"] ?: 0) + kills
+            if (elites > 0) progress["elites"] = (progress["elites"] ?: 0) + elites
+            if (crates > 0) progress["crates"] = (progress["crates"] ?: 0) + crates
+            if (synergies > 0) progress["synergies"] = (progress["synergies"] ?: 0) + synergies
+            if (maxFloor > 0) progress["max_floor"] = maxOf(progress["max_floor"] ?: 0, maxFloor)
+
+            prefs[Keys.DAILY_DAY_KEY] = dayKey
+            prefs[Keys.DAILY_PROGRESS] = com.example.game.DailyAndCodex.encodeIntMap(progress)
+
+            if (monsterKills.isNotEmpty()) {
+                val codex = com.example.game.DailyAndCodex.decodeIntMap(prefs[Keys.CODEX_KILLS]).toMutableMap()
+                monsterKills.forEach { (id, count) ->
+                    if (count > 0) codex[id] = (codex[id] ?: 0) + count
+                }
+                prefs[Keys.CODEX_KILLS] = com.example.game.DailyAndCodex.encodeIntMap(codex)
+            }
+        }
+    }
+
+    suspend fun claimDailyQuest(dayKey: Int, questId: String, metric: String, target: Int, rewardSilver: Int): Boolean {
+        var claimedNow = false
+        context.spudDataStore.edit { prefs ->
+            if ((prefs[Keys.DAILY_DAY_KEY] ?: 0) != dayKey) return@edit
+            val progress = com.example.game.DailyAndCodex.decodeIntMap(prefs[Keys.DAILY_PROGRESS])
+            val claimed = prefs[Keys.DAILY_CLAIMED_IDS] ?: emptySet()
+            if (questId !in claimed && (progress[metric] ?: 0) >= target) {
+                prefs[Keys.DAILY_CLAIMED_IDS] = claimed + questId
+                prefs[Keys.SILVER] = (prefs[Keys.SILVER] ?: 0) + rewardSilver
+                claimedNow = true
+            }
+        }
+        return claimedNow
     }
 }

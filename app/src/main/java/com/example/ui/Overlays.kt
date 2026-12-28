@@ -350,7 +350,13 @@ fun ShopScreen(
                                             .padding(4.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
-                                        WeaponGlyphBadge(w.type, w.rarity.color, Modifier.size(32.dp))
+                                        WeaponGlyphBadge(
+                                            type = w.type,
+                                            borderColor = w.rarity.color,
+                                            modifier = Modifier.size(32.dp),
+                                            level = w.rarity.tier,
+                                            isEvolved = w.rarity == com.example.game.Rarity.AWAKENED,
+                                        )
                                         Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
                                         if (hud.weapons.size > 1) {
                                             Text("+${w.sellValue}", color = AmberGold, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
@@ -498,7 +504,13 @@ fun ShopScreen(
                                     .padding(6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                WeaponGlyphBadge(w.type, w.rarity.color, Modifier.size(38.dp))
+                                WeaponGlyphBadge(
+                                    type = w.type,
+                                    borderColor = w.rarity.color,
+                                    modifier = Modifier.size(38.dp),
+                                    level = w.rarity.tier,
+                                    isEvolved = w.rarity == com.example.game.Rarity.AWAKENED,
+                                )
                                 Spacer(Modifier.height(2.dp))
                                 Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
                                 if (hud.weapons.size > 1) {
@@ -602,7 +614,14 @@ private fun ShopOfferRow(
     ) {
         when (offer) {
             is ShopOffer.WeaponOffer -> {
-                WeaponGlyphBadge(offer.weaponType, offer.rarity.color, Modifier.size(38.dp))
+                WeaponGlyphBadge(
+                    type = offer.weaponType,
+                    borderColor = offer.rarity.color,
+                    modifier = Modifier.size(38.dp),
+                    level = offer.rarity.tier,
+                    isEvolved = offer.rarity == com.example.game.Rarity.AWAKENED,
+                    animate = offer.canMerge,
+                )
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -884,20 +903,99 @@ fun EndRunOverlay(
                 MiniStat("COMBO", "x${hud.maxCombo}")
             }
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(InkDark)
-                    .border(2.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFE2E8F0), modifier = Modifier.size(18.dp))
-                Text(
-                    text = "+${hud.silverEarnedLastRun} SILVER EARNED",
-                    color = CreamParchment,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(InkDark)
+                        .border(2.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFE2E8F0), modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "+${hud.silverEarnedLastRun} SILVER",
+                        color = CreamParchment,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+                if (hud.synergyCount > 0) {
+                    RarityPill("${hud.synergyCount} SYNERGIES", NexiCyan)
+                }
+                hud.dailyModifierName?.let { modName ->
+                    val pct = ((hud.dailySilverMult - 1f) * 100f).toInt()
+                    RarityPill("$modName +$pct%", AmberGold)
+                }
+            }
+            if (hud.weaponDamageBreakdown.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SurfacePlumElevated)
+                        .border(1.5.dp, InkDark, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "DAMAGE BREAKDOWN",
+                        color = AmberGold,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp),
+                    )
+                    hud.weaponDamageBreakdown.forEach { entry ->
+                        val barCol = Color(entry.colorHex)
+                        val pct = (entry.shareRatio * 100f).toInt().coerceIn(0, 100)
+                        val dmgStr = if (entry.damage >= 1000f) "${"%.1f".format(entry.damage / 1000f)}k" else "${entry.damage.toInt()}"
+                        val wt = runCatching { com.example.game.WeaponType.valueOf(entry.key) }.getOrNull()
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (wt != null) {
+                                        WeaponIconCanvas(type = wt, modifier = Modifier.size(16.dp))
+                                    }
+                                    Text(
+                                        text = entry.label,
+                                        color = CreamParchment,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = "$dmgStr ($pct%)",
+                                    color = barCol,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(InkDark),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(entry.shareRatio.coerceIn(0.03f, 1f))
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(barCol),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ComicButton(

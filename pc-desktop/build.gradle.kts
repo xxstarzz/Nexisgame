@@ -64,9 +64,24 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
+            modules("java.desktop", "java.logging", "jdk.crypto.ec", "jdk.unsupported")
             packageName = "NexisPlayground"
             packageVersion = "1.0.0"
             description = "Nexi's Playground - Action Roguelite Arena Survival"
+            vendor = "Nexi's Playground"
+            copyright = "Copyright (c) 2026 Nexi's Playground"
+
+            windows {
+                iconFile.set(project.file("src/main/resources/images/nexi_app_icon.ico"))
+                console = false
+                menu = true
+                menuGroup = "Nexi's Playground"
+                shortcut = true
+                upgradeUuid = "9f7d8b3a-4c2e-4f10-8a55-3e91b8e74c01"
+            }
+            linux {
+                iconFile.set(project.file("src/main/resources/images/nexi_app_icon.png"))
+            }
         }
     }
 }

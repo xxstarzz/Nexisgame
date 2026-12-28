@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeOff
@@ -38,6 +40,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -83,6 +88,9 @@ fun SettingsDialog(
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
+    discordStatus: String? = null,
+    discordAppId: String = "",
+    onSaveDiscordAppId: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     // Current active tab in settings: "mobile" or "pc"
@@ -222,6 +230,9 @@ fun SettingsDialog(
                         soundEnabled = soundEnabled,
                         musicEnabled = musicEnabled,
                         difficulty = difficulty,
+                        discordStatus = discordStatus,
+                        discordAppId = discordAppId,
+                        onSaveDiscordAppId = onSaveDiscordAppId,
                         onActivatePcPreset = { onSetControlMode("pc") },
                         onSetShowKeyHints = onSetShowKeyHints,
                         onSetAutoAim = onSetAutoAim,
@@ -431,6 +442,9 @@ private fun PcSettingsContent(
     soundEnabled: Boolean,
     musicEnabled: Boolean,
     difficulty: Difficulty,
+    discordStatus: String? = null,
+    discordAppId: String = "",
+    onSaveDiscordAppId: ((String) -> Unit)? = null,
     onActivatePcPreset: () -> Unit,
     onSetShowKeyHints: (Boolean) -> Unit,
     onSetAutoAim: (Boolean) -> Unit,
@@ -453,6 +467,14 @@ private fun PcSettingsContent(
             testTag = "activate_pc_preset",
             onActivate = onActivatePcPreset
         )
+
+        if (onSaveDiscordAppId != null) {
+            DiscordRichPresenceCard(
+                status = discordStatus ?: "Waiting for Discord app",
+                savedAppId = discordAppId,
+                onSaveAppId = onSaveDiscordAppId
+            )
+        }
 
         // Keybindings Chart
         Card(
@@ -605,6 +627,124 @@ private fun PcSettingsContent(
         HintCard(
             text = "PC Tip: Connect any standard physical keyboard or Bluetooth gaming controller to glide around the arena with WASD and trigger instant abilities with SPACE and E."
         )
+    }
+}
+
+@Composable
+private fun DiscordRichPresenceCard(
+    status: String,
+    savedAppId: String,
+    onSaveAppId: (String) -> Unit
+) {
+    var appIdDraft by remember(savedAppId) { mutableStateOf(savedAppId) }
+    val statusColor = when {
+        status.startsWith("Connected") -> Color(0xFF4ADE80)
+        status.startsWith("Needs") -> Color(0xFFFBBF24)
+        status.startsWith("Invalid") || status.contains("rejected", ignoreCase = true) -> Color(0xFFF87171)
+        else -> Color(0xFF80D8FF)
+    }
+
+    SettingsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.SportsEsports,
+                        contentDescription = null,
+                        tint = Color(0xFF818CF8),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Discord Activity Icon",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = statusColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = statusColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        ),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = "1. Under Rich Presence -> Art Assets -> Rich Presence Assets, click Add Image(s) and upload nexi_discord_icon.png named \"nexi_icon\".\n2. Paste your Application ID from General Information below and click SAVE ID.\n3. Remove any manual entry in Discord Settings -> Registered Games.",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = Color(0xFFB0BEC5),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = appIdDraft,
+                    onValueChange = { input ->
+                        appIdDraft = input.filter { it.isDigit() }.take(24)
+                    },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Discord Application ID",
+                            style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFF78909C))
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF818CF8),
+                        unfocusedBorderColor = Color(0x44FFFFFF),
+                        focusedContainerColor = Color(0xFF0F1428),
+                        unfocusedContainerColor = Color(0xFF0F1428),
+                        cursorColor = Color(0xFF00E5FF)
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("discord_app_id_input")
+                )
+
+                Button(
+                    onClick = { onSaveAppId(appIdDraft) },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("save_discord_app_id"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF5865F2),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "SAVE ID",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
     }
 }
 

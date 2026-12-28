@@ -27,6 +27,7 @@ class GameEngine(
     private val onRunEnded: (wave: Int, kills: Int, maxCombo: Int, silverEarned: Int) -> Unit,
     private val onCrateBroken: (newTotal: Int) -> Unit,
     private val onTrophyUnlocked: (id: String, rewardSilver: Int) -> Unit,
+    private val onProgressSync: (kills: Int, elites: Int, crates: Int, synergies: Int, maxFloor: Int, monsterKills: Map<String, Int>) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     val rng = Random(System.currentTimeMillis())
 
@@ -62,6 +63,14 @@ class GameEngine(
     var heroSwingSign: Float = 1f
     var heroRecoilAnim: Float = 0f
     var heroCastAnim: Float = 0f
+    var dailyChallengeEnabled: Boolean = false
+    var activeDailyModifier: DailyModifier? = null
+    internal var currentDamageSourceKey: String? = null
+    internal val weaponDamageDealt: MutableMap<String, Float> = HashMap()
+    internal val runMonsterKills: MutableMap<String, Int> = HashMap()
+    var synergyCount: Int = 0
+    var elitesDefeatedThisRun: Int = 0
+    var cratesBrokenThisRun: Int = 0
     private var stepDustTimer = 0f
 
     // Dual abilities: Hero Signature Ability & DASH
@@ -77,6 +86,8 @@ class GameEngine(
     // Camera & juice
     var camX = 0f
     var camZ = 0f
+    var cameraZoom = 1.0f
+    var targetCameraZoom = 1.0f
     var shakeMag = 0f
     var hitstopTimer = 0f
     var worldTime = 0f
@@ -401,6 +412,22 @@ class GameEngine(
         pushHudSnapshot()
     }
 
+    fun adjustCameraZoom(scrollDeltaY: Float) {
+        if (scrollDeltaY == 0f) return
+        val steps = kotlin.math.abs(scrollDeltaY).coerceIn(0.25f, 2.0f)
+        val factor = 1f + 0.12f * steps
+        targetCameraZoom = if (scrollDeltaY < 0f) {
+            (targetCameraZoom * factor).coerceIn(0.55f, 1.85f)
+        } else {
+            (targetCameraZoom / factor).coerceIn(0.55f, 1.85f)
+        }
+    }
+
+    fun resetCameraZoom() {
+        targetCameraZoom = 1.0f
+        showToast("CAMERA ZOOM 1.0x")
+    }
+
     fun tryUnlockTrophy(id: String) {
         if (id in records.trophies) return
         val def = GameCatalog.trophies.firstOrNull { it.id == id } ?: return
@@ -416,12 +443,26 @@ class GameEngine(
     fun startNewRun(selectedHero: HeroType = hero) {
         hero = if (selectedHero.name in records.unlockedHeroes) selectedHero else HeroType.NEXI
         val base = GameCatalog.heroUpgradedStats(hero, records.heroUpgradeLevel(hero.name))
+        val mod = if (dailyChallengeEnabled) DailyAndCodex.dailyModifierForDay() else null
+        activeDailyModifier = mod
+        val hpModMult = if (mod == DailyModifier.GLASS_CANNON) 0.75f else 1f
+        val dmgModMult = if (mod == DailyModifier.GLASS_CANNON) 1.45f else 1f
+        val spdModMult = if (mod == DailyModifier.DOUBLE_SPEED) 1.35f else 1f
+        val cdModMult = if (mod == DailyModifier.TURBO_COOLDOWNS) 0.65f else 1f
         stats = base.copy(
-            maxHp = base.maxHp * (1f + records.metaHp * 0.08f),
-            speed = base.speed * (1f + records.metaSpd * 0.05f),
-            dmgMult = base.dmgMult + records.metaDmg * 0.06f,
+            maxHp = base.maxHp * (1f + records.metaHp * 0.08f) * hpModMult,
+            speed = base.speed * (1f + records.metaSpd * 0.05f) * spdModMult,
+            dmgMult = (base.dmgMult + records.metaDmg * 0.06f) * dmgModMult,
             goldMult = base.goldMult + records.metaGold * 0.10f,
+            slamCdMult = (base.slamCdMult * cdModMult).coerceAtLeast(0.35f),
+            dashCdMult = (base.dashCdMult * cdModMult).coerceAtLeast(0.35f),
         )
+        weaponDamageDealt.clear()
+        runMonsterKills.clear()
+        synergyCount = 0
+        elitesDefeatedThisRun = 0
+        cratesBrokenThisRun = 0
+        currentDamageSourceKey = null
         playerHp = stats.maxHp
         shield = stats.maxShield
         shieldTimer = 0f
@@ -707,7 +748,13 @@ class GameEngine(
         val aoe = effectiveAoe()
         val dmgMult = effectiveDmgMult()
         val kbMult = effectiveKnockback()
-        executeHeroAbility()
+        val prevSrc = currentDamageSourceKey
+        currentDamageSourceKey = "ABILITY_${hero.name}"
+        try {
+            executeHeroAbility()
+        } finally {
+            currentDamageSourceKey = prevSrc
+        }
         if (hasRelic("sun_dial")) {
             val sunRange = 5.5f * aoe
             val sunDmg = (20f + wave * 6f) * dmgMult
@@ -1074,6 +1121,7 @@ class GameEngine(
         val camLerp = if (tpAnimPhase == 2) 11.5f else 6.5f
         camX += (playerX - camX) * (dt * camLerp).coerceAtMost(1f)
         camZ += (playerZ - camZ) * (dt * camLerp).coerceAtMost(1f)
+        cameraZoom += (targetCameraZoom - cameraZoom) * (dt * 12f).coerceAtMost(1f)
 
         hudSyncTimer += dt
         if (hudSyncTimer >= 0.10f) {
@@ -1369,17 +1417,48 @@ class GameEngine(
     }
 
     internal fun notifyCrateBroken() {
+        cratesBrokenThisRun++
         val nextTotal = records.cratesBroken + 1
         records = records.copy(cratesBroken = nextTotal)
         onCrateBroken(nextTotal)
         if (nextTotal >= 10) tryUnlockTrophy("crates")
     }
 
+    fun toggleDailyChallenge(enabled: Boolean = !dailyChallengeEnabled) {
+        dailyChallengeEnabled = enabled
+        pushHudSnapshot()
+    }
+
+    internal fun recordDamage(sourceKey: String?, amount: Float) {
+        if (sourceKey == null || amount <= 0f) return
+        weaponDamageDealt[sourceKey] = (weaponDamageDealt[sourceKey] ?: 0f) + amount
+    }
+
+    private fun buildDamageBreakdown(): List<WeaponDamageEntry> {
+        val total = weaponDamageDealt.values.sum()
+        if (total <= 0.1f) return emptyList()
+        return weaponDamageDealt.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { (key, dmg) ->
+                val (label, col) = when {
+                    key == "SYNERGY" -> "Synergies" to 0xFFFACC15L
+                    key.startsWith("ABILITY_") -> "${hero.abilityName}" to hero.abilityColorHex
+                    else -> {
+                        val wt = runCatching { WeaponType.valueOf(key) }.getOrNull()
+                        if (wt != null) wt.displayName to wt.accentHex else key to 0xFF94A3B8L
+                    }
+                }
+                WeaponDamageEntry(key, label, dmg, (dmg / total).coerceIn(0f, 1f), col)
+            }
+    }
+
     fun endRun() {
         if (runRecorded) return
         runRecorded = true
         soundEngine.isPlayingMusic = false
-        silverEarnedLastRun = ((wave * 2 + kills / 12 + level / 2) * difficulty.silverMult).toInt()
+        val dailyMult = activeDailyModifier?.silverBonusMult ?: 1f
+        silverEarnedLastRun = (((wave * 2 + kills / 12 + level / 2) * difficulty.silverMult) * dailyMult).toInt()
             .coerceAtLeast(if (kills > 0) 1 else 0) + silverBonusThisRun
         if (wave > records.bestWave || kills > records.bestKills) newRecord = true
         records = records.copy(
@@ -1388,6 +1467,7 @@ class GameEngine(
             silver = records.silver + silverEarnedLastRun,
         )
         onRunEnded(wave, kills, maxCombo, silverEarnedLastRun)
+        onProgressSync(kills, elitesDefeatedThisRun, cratesBrokenThisRun, synergyCount, wave, runMonsterKills.toMap())
         screen = GameScreen.GAME_OVER
         moveInputX = 0f
         moveInputZ = 0f
@@ -1455,6 +1535,11 @@ class GameEngine(
             stageWavesCleared = stageWavesCleared,
             wavesPerStage = PlaygroundWorld.WAVES_PER_STAGE,
             portalLocked = isPortalLocked(),
+            weaponDamageBreakdown = buildDamageBreakdown(),
+            synergyCount = synergyCount,
+            dailyChallengeActive = dailyChallengeEnabled,
+            dailyModifierName = activeDailyModifier?.label ?: if (dailyChallengeEnabled) DailyAndCodex.dailyModifierForDay().label else null,
+            dailySilverMult = activeDailyModifier?.silverBonusMult ?: if (dailyChallengeEnabled) DailyAndCodex.dailyModifierForDay().silverBonusMult else 1f,
         )
     }
 }

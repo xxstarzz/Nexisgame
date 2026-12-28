@@ -23,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -215,6 +217,21 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                     .fillMaxSize()
                     .pointerInput(hud.screen) {
                         if (hud.screen != GameScreen.PLAYING) return@pointerInput
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.type == PointerEventType.Scroll) {
+                                    val dy = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                    if (dy != 0f) {
+                                        engine.adjustCameraZoom(dy)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .pointerInput(hud.screen) {
+                        if (hud.screen != GameScreen.PLAYING) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // Reserve bottom-right corner for Dash / Signature Ability buttons
@@ -301,6 +318,9 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                     onSetShowKeyHints = { vm.setShowKeyHints(it) },
                     onSetJoystickFixed = { vm.setJoystickFixed(it) },
                     onSetAutoAim = { vm.setAutoAim(it) },
+                    dailyChallengeEnabled = hud.dailyChallengeActive,
+                    onToggleDailyChallenge = { vm.toggleDailyChallenge() },
+                    onClaimDailyQuest = { vm.claimDailyQuest(it) },
                 )
             }
 

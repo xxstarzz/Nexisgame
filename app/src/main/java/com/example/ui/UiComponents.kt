@@ -1,7 +1,13 @@
 package com.example.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +51,6 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SportsBaseball
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.WbSunny
@@ -83,6 +88,9 @@ import androidx.compose.ui.unit.sp
 import com.example.game.HeroType
 import com.example.game.RelicDef
 import com.example.game.WeaponType
+import com.example.game.drawWeaponArtwork
+import com.example.game.weaponUiIconAngle
+import kotlin.math.sin
 
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldDark
@@ -671,12 +679,64 @@ fun HeroAvatarCanvas(
 }
 
 @Composable
+fun WeaponIconCanvas(
+    type: WeaponType,
+    modifier: Modifier = Modifier,
+    isEvolved: Boolean = false,
+    animate: Boolean = false,
+    swingPulse: Float = 0f,
+) {
+    val animTime = if (animate || isEvolved) {
+        val transition = rememberInfiniteTransition(label = "weapon_icon_${type.name}")
+        val t by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 6.2831855f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "weapon_phase",
+        )
+        t
+    } else {
+        0f
+    }
+    val swingAnim by animateFloatAsState(
+        targetValue = swingPulse.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = 520f),
+        label = "weapon_swing_pop",
+    )
+    val baseAngle = weaponUiIconAngle(type)
+    val liveAngle = if (animate || isEvolved) baseAngle + sin(animTime * 2f) * 4.5f else baseAngle
+
+    Canvas(modifier = modifier) {
+        val minDim = size.minDimension
+        val u = minDim * 0.68f
+        val pop = 1f + swingAnim * 0.16f + if (animate || isEvolved) sin(animTime) * 0.03f else 0f
+        drawWeaponArtwork(
+            type = type,
+            cx = size.width / 2f,
+            cy = size.height / 2f,
+            u = u * pop,
+            deg = liveAngle - swingAnim * 18f,
+            worldTime = animTime * 1.4f,
+            punch = swingAnim,
+            chargeRatio = if (animate) 0.5f + 0.5f * sin(animTime * 2f) else 0.5f,
+            isUiIcon = true,
+            isEvolved = isEvolved,
+        )
+    }
+}
+
+@Composable
 fun WeaponGlyphBadge(
     type: WeaponType,
     borderColor: Color,
     modifier: Modifier = Modifier.size(40.dp),
     level: Int = 0,
     isEvolved: Boolean = false,
+    animate: Boolean = false,
+    swingPulse: Float = 0f,
 ) {
     val accent = if (isEvolved) EvoGold else Color(type.accentHex)
     val effectiveBorder = if (isEvolved) EvoGold else borderColor.copy(alpha = 0.85f)
@@ -696,11 +756,14 @@ fun WeaponGlyphBadge(
             .border(if (isEvolved) 1.5.dp else 1.dp, effectiveBorder, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = weaponIcon(type),
-            contentDescription = type.displayName,
-            tint = accent,
-            modifier = Modifier.fillMaxSize(0.56f),
+        WeaponIconCanvas(
+            type = type,
+            modifier = Modifier
+                .fillMaxSize(0.76f)
+                .padding(bottom = if (level > 0 && !isEvolved) 3.dp else 0.dp),
+            isEvolved = isEvolved,
+            animate = animate,
+            swingPulse = swingPulse,
         )
         if (isEvolved) {
             Box(
@@ -721,37 +784,6 @@ fun WeaponGlyphBadge(
             }
         }
     }
-}
-
-fun weaponIcon(type: WeaponType): ImageVector = when (type) {
-    WeaponType.BAT -> Icons.Rounded.Hardware
-    WeaponType.SLINGSHOT -> Icons.Rounded.SportsBaseball
-    WeaponType.AURA -> Icons.Rounded.Waves
-    WeaponType.BOOMERANG -> Icons.Rounded.Loop
-    WeaponType.SHOTGUN -> Icons.Rounded.MyLocation
-    WeaponType.LIGHTNING -> Icons.Rounded.Bolt
-    WeaponType.FIREWAND -> Icons.Rounded.LocalFireDepartment
-    WeaponType.SAW -> Icons.Rounded.Settings
-    WeaponType.SPEAR -> Icons.Rounded.MyLocation
-    WeaponType.FROST_STAFF -> Icons.Rounded.AcUnit
-    WeaponType.SCYTHE -> Icons.Rounded.Favorite
-    WeaponType.CHAKRAM -> Icons.Rounded.Loop
-    WeaponType.CROSSBOW -> Icons.Rounded.Speed
-    WeaponType.HAMMER -> Icons.Rounded.Hardware
-    WeaponType.POISON_FLASK -> Icons.Rounded.Science
-    WeaponType.DAGGER -> Icons.Rounded.Bolt
-    WeaponType.LASER_BEAM -> Icons.Rounded.Diamond
-    WeaponType.METEOR_ROD -> Icons.Rounded.Star
-    WeaponType.WHIP -> Icons.Rounded.Whatshot
-    WeaponType.SHURIKEN -> Icons.Rounded.AutoAwesome
-    WeaponType.SHIELD_BASH -> Icons.Rounded.Shield
-    WeaponType.CANNON -> Icons.Rounded.LocalFireDepartment
-    WeaponType.KATANA -> Icons.Rounded.Speed
-    WeaponType.SOLAR_ORB -> Icons.Rounded.WbSunny
-    WeaponType.VOID_TOME -> Icons.Rounded.MenuBook
-    WeaponType.DRILL -> Icons.Rounded.Settings
-    WeaponType.ICE_LANCE -> Icons.Rounded.AcUnit
-    WeaponType.THUNDER_AXE -> Icons.Rounded.Bolt
 }
 
 fun upgradeIcon(key: String): ImageVector = when (key.lowercase()) {

@@ -398,6 +398,10 @@ fun GameHud(
                                 type = w.type,
                                 borderColor = w.rarity.color,
                                 modifier = Modifier.size(if (isNarrow) 34.dp else 38.dp),
+                                level = w.rarity.tier,
+                                isEvolved = w.rarity == com.example.game.Rarity.AWAKENED,
+                                animate = true,
+                                swingPulse = w.swingProgress,
                             )
                         }
                     }

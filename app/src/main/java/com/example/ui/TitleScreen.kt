@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,6 +107,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.PlayerRecords
+import com.example.game.DailyAndCodex
+import com.example.game.DailyModifier
+import com.example.game.DailyQuestDef
 import com.example.game.Difficulty
 import com.example.game.GameCatalog
 import com.example.game.HeroType
@@ -156,13 +161,31 @@ fun TitleScreen(
     onSetShowKeyHints: (Boolean) -> Unit = {},
     onSetJoystickFixed: (Boolean) -> Unit = {},
     onSetAutoAim: (Boolean) -> Unit = {},
+    dailyChallengeEnabled: Boolean = false,
+    onToggleDailyChallenge: () -> Unit = {},
+    onClaimDailyQuest: (DailyQuestDef) -> Unit = {},
+    discordStatus: String? = null,
+    discordAppId: String = "",
+    onSaveDiscordAppId: ((String) -> Unit)? = null,
 ) {
     var activeArea by remember { mutableIntStateOf(0) } // 0 = Play Area, 1 = Shop Area
     var shopTab by remember { mutableIntStateOf(0) }    // 0=Loot Box, 1=Champions, 2=Weapons, 3=Relics, 4=Upgrades, 5=Trophies
     var showChampionPicker by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showDailyQuests by remember { mutableStateOf(false) }
+    var showCodex by remember { mutableStateOf(false) }
     var showFullscreenVideo by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
+
+    val dailyDayKey = DailyAndCodex.currentDayKey()
+    val dailyModifier = remember(dailyDayKey) { DailyAndCodex.dailyModifierForDay(dailyDayKey) }
+    val dailyQuests = remember(dailyDayKey) { DailyAndCodex.dailyQuestsForDay(dailyDayKey) }
+    val hasClaimableQuest = remember(records.dailyDayKey, records.dailyProgress, records.dailyClaimedIds, dailyQuests) {
+        if (records.dailyDayKey != dailyDayKey) false
+        else dailyQuests.any { q ->
+            q.id !in records.dailyClaimedIds && (records.dailyProgress[q.metric] ?: 0) >= q.target
+        }
+    }
 
     LaunchedEffect(Unit) {
         entered = true
@@ -179,7 +202,7 @@ fun TitleScreen(
     val canAffordLootBox = hasLootRewardsLeft && records.silver >= lootBoxCost
 
     // Pressing back inside Shop or Fullscreen video returns to the Play Area
-    BackHandler(enabled = showFullscreenVideo || (activeArea == 1 && !showChampionPicker)) {
+    BackHandler(enabled = showFullscreenVideo || (activeArea == 1 && !showChampionPicker && !showDailyQuests && !showCodex)) {
         if (showFullscreenVideo) {
             showFullscreenVideo = false
         } else {
@@ -302,6 +325,12 @@ fun TitleScreen(
                                 onSelectDifficulty = onSelectDifficulty,
                                 onOpenPicker = { showChampionPicker = true },
                                 onWatchBattleVideo = { showFullscreenVideo = true },
+                                dailyModifier = dailyModifier,
+                                dailyChallengeEnabled = dailyChallengeEnabled,
+                                hasClaimableQuest = hasClaimableQuest,
+                                onToggleDailyChallenge = onToggleDailyChallenge,
+                                onOpenDailyQuests = { showDailyQuests = true },
+                                onOpenCodex = { showCodex = true },
                             )
                         } else {
                             TitleShopArea(
@@ -392,7 +421,29 @@ fun TitleScreen(
                 onToggleSound = onToggleSound,
                 onToggleMusic = onToggleMusic,
                 onSelectDifficulty = onSelectDifficulty,
+                discordStatus = discordStatus,
+                discordAppId = discordAppId,
+                onSaveDiscordAppId = onSaveDiscordAppId,
                 onDismiss = { showSettingsDialog = false },
+            )
+        }
+
+        if (showDailyQuests) {
+            DailyQuestsDialog(
+                records = records,
+                dailyChallengeEnabled = dailyChallengeEnabled,
+                modifier = dailyModifier,
+                quests = dailyQuests,
+                onToggleDailyChallenge = onToggleDailyChallenge,
+                onClaimQuest = onClaimDailyQuest,
+                onDismiss = { showDailyQuests = false },
+            )
+        }
+
+        if (showCodex) {
+            CodexOverlay(
+                records = records,
+                onDismiss = { showCodex = false },
             )
         }
     }
@@ -439,6 +490,12 @@ private fun PlayAreaContent(
     onSelectDifficulty: (Difficulty) -> Unit,
     onOpenPicker: () -> Unit,
     onWatchBattleVideo: () -> Unit = {},
+    dailyModifier: DailyModifier = DailyAndCodex.dailyModifierForDay(),
+    dailyChallengeEnabled: Boolean = false,
+    hasClaimableQuest: Boolean = false,
+    onToggleDailyChallenge: () -> Unit = {},
+    onOpenDailyQuests: () -> Unit = {},
+    onOpenCodex: () -> Unit = {},
 ) {
     if (isLandscape) {
         Row(
@@ -459,7 +516,16 @@ private fun PlayAreaContent(
                 }
                 Spacer(Modifier.height(10.dp))
                 BattleVideoPillButton(onClick = onWatchBattleVideo)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
+                QuickMetaActionsRow(
+                    dailyModifier = dailyModifier,
+                    dailyChallengeEnabled = dailyChallengeEnabled,
+                    hasClaimableQuest = hasClaimableQuest,
+                    onToggleDailyChallenge = onToggleDailyChallenge,
+                    onOpenDailyQuests = onOpenDailyQuests,
+                    onOpenCodex = onOpenCodex,
+                )
+                Spacer(Modifier.height(8.dp))
                 DifficultyBar(difficulty = difficulty, onSelectDifficulty = onSelectDifficulty)
             }
             Column(
@@ -503,7 +569,17 @@ private fun PlayAreaContent(
             ) {
                 BrandHeader(isNarrow = isNarrow, isShort = isShort)
             }
-            BattleVideoPillButton(onClick = onWatchBattleVideo)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                BattleVideoPillButton(onClick = onWatchBattleVideo)
+                QuickMetaActionsRow(
+                    dailyModifier = dailyModifier,
+                    dailyChallengeEnabled = dailyChallengeEnabled,
+                    hasClaimableQuest = hasClaimableQuest,
+                    onToggleDailyChallenge = onToggleDailyChallenge,
+                    onOpenDailyQuests = onOpenDailyQuests,
+                    onOpenCodex = onOpenCodex,
+                )
+            }
             AnimatedVisibility(
                 visible = entered,
                 enter = fadeIn(tween(460, delayMillis = 100)) + slideInVertically(tween(420, delayMillis = 100)) { it / 5 },
@@ -598,6 +674,108 @@ private fun BattleVideoPillButton(onClick: () -> Unit) {
                     letterSpacing = 1.1.sp,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun QuickMetaActionsRow(
+    dailyModifier: DailyModifier,
+    dailyChallengeEnabled: Boolean,
+    hasClaimableQuest: Boolean,
+    onToggleDailyChallenge: () -> Unit,
+    onOpenDailyQuests: () -> Unit,
+    onOpenCodex: () -> Unit,
+) {
+    val modColor = Color(dailyModifier.accentHex)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("open_daily_quests_button")
+                .clickable(onClick = onOpenDailyQuests),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianVoid.copy(alpha = 0.78f))
+                    .border(
+                        1.4.dp,
+                        if (hasClaimableQuest) AmberGold else NexiCyan.copy(alpha = 0.55f),
+                        RoundedCornerShape(18.dp),
+                    )
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Rounded.TaskAlt, "Daily Quests", tint = if (hasClaimableQuest) AmberGold else NexiCyan, modifier = Modifier.size(15.dp))
+                Text(
+                    text = "QUESTS",
+                    color = CreamParchment,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                )
+                if (hasClaimableQuest) {
+                    Box(modifier = Modifier.size(7.dp).background(AmberGold, CircleShape))
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("toggle_daily_challenge_pill")
+                .clickable(onClick = onToggleDailyChallenge),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (dailyChallengeEnabled) modColor.copy(alpha = 0.28f) else ObsidianVoid.copy(alpha = 0.78f))
+                    .border(
+                        if (dailyChallengeEnabled) 2.dp else 1.2.dp,
+                        if (dailyChallengeEnabled) modColor else modColor.copy(alpha = 0.45f),
+                        RoundedCornerShape(18.dp),
+                    )
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(Icons.Rounded.Bolt, "Daily Challenge", tint = modColor, modifier = Modifier.size(14.dp))
+                Text(
+                    text = if (dailyChallengeEnabled) "DAILY ON" else "DAILY",
+                    color = if (dailyChallengeEnabled) CreamParchment else modColor,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("open_codex_button")
+                .clickable(onClick = onOpenCodex),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianVoid.copy(alpha = 0.78f))
+                    .border(1.4.dp, AmberGold.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Rounded.MenuBook, "Codex", tint = AmberGold, modifier = Modifier.size(15.dp))
+                Text(
+                    text = "CODEX",
+                    color = CreamParchment,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                )
+            }
         }
     }
 }
@@ -984,11 +1162,10 @@ private fun SelectedChampionStageCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = weaponIcon(hero.startingWeapon),
-                        contentDescription = null,
-                        tint = Color(hero.startingWeapon.accentHex),
-                        modifier = Modifier.size(12.dp),
+                    WeaponIconCanvas(
+                        type = hero.startingWeapon,
+                        modifier = Modifier.size(16.dp),
+                        animate = true,
                     )
                     Text(
                         text = hero.startingWeapon.displayName,
