@@ -81,8 +81,8 @@ if !ERRORLEVEL! equ 0 if exist "%DIST_LAUNCHER%" (
     exit /b 0
 )
 
-echo Native app bundle unavailable, falling back to runnable JAR...
-call "%PC_DIR%\gradlew.bat" --no-daemon packageUberJarForCurrentOS
+echo Native app bundle unavailable, falling back to universal runnable JAR...
+call "%PC_DIR%\gradlew.bat" --no-daemon packageUniversalJar
 if !ERRORLEVEL! neq 0 (
     echo.
     echo [ERROR] Build failed. Check the Gradle output above.
@@ -124,7 +124,7 @@ exit /b 0
 :find_uber_jar
 set "UBER_JAR="
 if exist "%JARS_DIR%" (
-    for %%F in ("%JARS_DIR%\NexisPlayground-windows-*.jar") do (
+    for %%F in ("%JARS_DIR%\NexisPlayground-*.jar") do (
         set "UBER_JAR=%%~fF"
     )
 )

@@ -55,6 +55,7 @@ dependencies {
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    implementation("org.jetbrains.skiko:skiko-awt-runtime-all:0.156.1")
 }
 
 compose.desktop {
@@ -94,3 +95,24 @@ tasks.register<JavaExec>("captureScreenshots") {
     mainClass.set("com.example.desktop.CaptureScreenshotsKt")
     jvmArgs("-Djava.awt.headless=true")
 }
+
+tasks.register<Jar>("packageUniversalJar") {
+    group = "compose desktop"
+    description = "Packages a self-contained cross-platform runnable JAR with all native binaries (Windows x64/arm64, Linux, macOS)."
+    archiveBaseName.set("NexisPlayground")
+    archiveClassifier.set("universal")
+    archiveVersion.set("1.0.0")
+    destinationDirectory.set(file("build/compose/jars"))
+    manifest {
+        attributes["Main-Class"] = "com.example.desktop.DesktopMainKt"
+    }
+    from(sourceSets["main"].output)
+    dependsOn(configurations["runtimeClasspath"])
+    from({
+        configurations["runtimeClasspath"].filter { it.name.endsWith(".jar") }.map { zipTree(it) }
+    }) {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+    }
+}
+
