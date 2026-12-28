@@ -17,6 +17,34 @@ internal fun GameEngine.executeHeroAbility() {
     val col = hero.abilityColorHex
 
     when (hero) {
+        HeroType.NEXI -> {
+            val range = 4.8f * aoe
+            val dmg = 34f * dmgMult
+            val kb = 19f * kbMult
+            rings.add(ShockRing(playerX, playerZ, range, col, 0.40f, 0.40f))
+            rings.add(ShockRing(playerX, playerZ, range * 0.68f, 0xFFFFD166L, 0.30f, 0.30f))
+            spawnParticles(playerX, 0.8f, playerZ, col, 18)
+            spawnParticles(playerX, 0.9f, playerZ, 0xFFFFD166L, 10)
+            shakeMag = max(shakeMag, 0.48f)
+            hitstopTimer = max(hitstopTimer, 0.03f)
+            soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.82f)
+            var linked = 0
+            for (e in enemies.toList()) {
+                if (e.dead) continue
+                if (hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
+                    hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                    if (linked < 5) {
+                        bolts.add(LightningBolt(playerX, playerZ, e.x, e.z, col))
+                        linked++
+                    }
+                }
+            }
+            for (c in crates.toList()) {
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
+            }
+            addText(playerX, 2.35f, playerZ, if (linked >= 2) "THUNDER x$linked!" else "THUNDER SLAM!", 0xFF9DF2FFL, 20f)
+        }
+
         HeroType.SPUD -> {
             val range = 4.5f * aoe
             val dmg = 32f * dmgMult
@@ -429,7 +457,7 @@ internal fun GameEngine.executeHeroAbility() {
                     val pull = if (e.isBoss) 1.5f else 4.2f
                     val px = e.x + (playerX - e.x) / d * pull
                     val pz = e.z + (playerZ - e.z) / d * pull
-                    val res = PlaygroundWorld.resolveWalls(px, pz, e.def.radius, wave)
+                    val res = PlaygroundWorld.resolveWalls(px, pz, e.def.radius)
                     e.x = res.first
                     e.z = res.second
                     hitEnemy(e, dmg, 0f, atan2(playerX - e.x, playerZ - e.z))

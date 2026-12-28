@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -406,8 +407,8 @@ fun HeroAvatarCanvas(
 ) {
     Canvas(modifier = modifier) {
         val cx = size.width / 2f
-        val cy = size.height / 2f + size.minDimension * 0.04f
-        val r = size.minDimension * 0.34f
+        val cy = size.height / 2f - size.minDimension * 0.06f
+        val r = size.minDimension * 0.25f
         val body = Color(hero.bodyColor)
         val shade = Color(hero.shadeColor)
         val highlight = lighten(body, 0.4f)
@@ -418,11 +419,11 @@ fun HeroAvatarCanvas(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(body.copy(alpha = 0.34f), accent.copy(alpha = 0.10f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = r * 1.55f,
+                    center = Offset(cx, cy + r * 0.5f),
+                    radius = r * 1.85f,
                 ),
-                radius = r * 1.55f,
-                center = Offset(cx, cy),
+                radius = r * 1.85f,
+                center = Offset(cx, cy + r * 0.5f),
             )
         }
 
@@ -431,9 +432,83 @@ fun HeroAvatarCanvas(
             center = Offset(cx - r * 0.28f, cy - r * 0.35f),
             radius = r * 1.55f,
         )
-        val strokeW = (size.minDimension * 0.036f).coerceIn(1.5f, 3.2f)
+        val strokeW = (size.minDimension * 0.032f).coerceIn(1.3f, 2.8f)
+
+        // Full-body legs, boots, torso, belt & gloved hands behind/below hero head
+        val torsoTop = cy + r * 0.62f
+        val torsoH = r * 0.96f
+        val torsoW = r * 1.38f
+        val legTop = torsoTop + torsoH - r * 0.10f
+        val bootY = legTop + r * 0.44f
+        // Legs
+        drawLine(outline, Offset(cx - r * 0.34f, legTop), Offset(cx - r * 0.42f, bootY), strokeW * 2.5f, StrokeCap.Round)
+        drawLine(outline, Offset(cx + r * 0.34f, legTop), Offset(cx + r * 0.42f, bootY), strokeW * 2.5f, StrokeCap.Round)
+        drawLine(shade, Offset(cx - r * 0.34f, legTop), Offset(cx - r * 0.42f, bootY), strokeW * 1.6f, StrokeCap.Round)
+        drawLine(shade, Offset(cx + r * 0.34f, legTop), Offset(cx + r * 0.42f, bootY), strokeW * 1.6f, StrokeCap.Round)
+        // Boots
+        drawRoundRect(outline, Offset(cx - r * 0.66f, bootY - r * 0.08f), Size(r * 0.46f, r * 0.26f), CornerRadius(r * 0.12f))
+        drawRoundRect(outline, Offset(cx + r * 0.20f, bootY - r * 0.08f), Size(r * 0.46f, r * 0.26f), CornerRadius(r * 0.12f))
+        drawLine(accent, Offset(cx - r * 0.56f, bootY - r * 0.03f), Offset(cx - r * 0.30f, bootY - r * 0.03f), strokeW * 0.6f, StrokeCap.Round)
+        drawLine(accent, Offset(cx + r * 0.30f, bootY - r * 0.03f), Offset(cx + r * 0.56f, bootY - r * 0.03f), strokeW * 0.6f, StrokeCap.Round)
+        // Arms & gloved hands
+        val lShoulder = Offset(cx - torsoW * 0.48f, torsoTop + r * 0.22f)
+        val rShoulder = Offset(cx + torsoW * 0.48f, torsoTop + r * 0.22f)
+        val lHand = Offset(cx - r * 1.12f, torsoTop + r * 0.62f)
+        val rHand = Offset(cx + r * 1.12f, torsoTop + r * 0.44f)
+        drawLine(outline, lShoulder, lHand, strokeW * 2.4f, StrokeCap.Round)
+        drawLine(outline, rShoulder, rHand, strokeW * 2.4f, StrokeCap.Round)
+        drawLine(body, lShoulder, lHand, strokeW * 1.5f, StrokeCap.Round)
+        drawLine(body, rShoulder, rHand, strokeW * 1.5f, StrokeCap.Round)
+        drawCircle(highlight, radius = r * 0.26f, center = lHand)
+        drawCircle(outline, radius = r * 0.26f, center = lHand, style = Stroke(strokeW * 0.7f))
+        drawCircle(highlight, radius = r * 0.26f, center = rHand)
+        drawCircle(outline, radius = r * 0.26f, center = rHand, style = Stroke(strokeW * 0.7f))
+        // Torso & belt
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(highlight, body, shade), torsoTop, torsoTop + torsoH),
+            topLeft = Offset(cx - torsoW / 2f, torsoTop),
+            size = Size(torsoW, torsoH),
+            cornerRadius = CornerRadius(r * 0.30f),
+        )
+        drawRoundRect(outline, Offset(cx - torsoW / 2f, torsoTop), Size(torsoW, torsoH), CornerRadius(r * 0.30f), style = Stroke(strokeW * 0.85f))
+        drawRoundRect(outline, Offset(cx - torsoW * 0.48f, torsoTop + torsoH - r * 0.24f), Size(torsoW * 0.96f, r * 0.18f), CornerRadius(r * 0.08f))
+        drawRoundRect(accent, Offset(cx - r * 0.18f, torsoTop + torsoH - r * 0.27f), Size(r * 0.36f, r * 0.24f), CornerRadius(r * 0.07f))
 
         when (hero.avatarStyle) {
+            "nexi" -> {
+                val hoodBrush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF334982), Color(0xFF111A36)),
+                    startY = cy - r * 0.95f,
+                    endY = cy + r * 0.85f,
+                )
+                val finL = Path().apply {
+                    moveTo(cx - r * 0.72f, cy - r * 0.62f)
+                    lineTo(cx - r * 1.18f, cy - r * 1.44f)
+                    lineTo(cx - r * 0.20f, cy - r * 0.78f)
+                    close()
+                }
+                val finR = Path().apply {
+                    moveTo(cx + r * 0.72f, cy - r * 0.62f)
+                    lineTo(cx + r * 1.18f, cy - r * 1.44f)
+                    lineTo(cx + r * 0.20f, cy - r * 0.78f)
+                    close()
+                }
+                drawPath(finL, Color(0xFFFFC247))
+                drawPath(finL, outline, style = Stroke(strokeW * 0.65f))
+                drawPath(finR, Color(0xFFFFC247))
+                drawPath(finR, outline, style = Stroke(strokeW * 0.65f))
+
+                // Flowing cyan & gold scarf collar
+                drawRoundRect(accent.copy(alpha = 0.85f), Offset(cx - r * 0.86f, cy + r * 0.56f), Size(r * 1.72f, r * 0.34f), CornerRadius(r * 0.16f))
+                drawLine(Color(0xFFFFD166), Offset(cx - r * 0.70f, cy + r * 0.73f), Offset(cx + r * 0.70f, cy + r * 0.73f), strokeW * 0.9f, StrokeCap.Round)
+
+                drawRoundRect(hoodBrush, Offset(cx - r * 0.94f, cy - r * 0.88f), Size(r * 1.88f, r * 1.56f), CornerRadius(r * 0.58f))
+                drawRoundRect(accent, Offset(cx - r * 0.94f, cy - r * 0.88f), Size(r * 1.88f, r * 1.56f), CornerRadius(r * 0.58f), style = Stroke(strokeW))
+
+                // Dark visor slit
+                drawRoundRect(Color(0xFF070C1A), Offset(cx - r * 0.74f, cy - r * 0.34f), Size(r * 1.48f, r * 0.56f), CornerRadius(r * 0.18f))
+            }
+
             "spud" -> {
                 drawOval(bodyBrush, Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.72f))
                 drawOval(outline, Offset(cx - r, cy - r * 0.85f), Size(r * 2f, r * 1.72f), style = Stroke(strokeW))
@@ -584,7 +659,7 @@ fun HeroAvatarCanvas(
             }
         }
 
-        val glowingEyes = hero.avatarStyle == "hood" || hero.avatarStyle == "horned"
+        val glowingEyes = hero.avatarStyle == "hood" || hero.avatarStyle == "horned" || hero.avatarStyle == "nexi"
         val eyeColor = if (glowingEyes) accent else Color(0xFF0A0D1C)
         drawCircle(eyeColor, radius = r * 0.17f, center = Offset(cx - r * 0.3f, cy - r * 0.06f))
         drawCircle(eyeColor, radius = r * 0.17f, center = Offset(cx + r * 0.3f, cy - r * 0.06f))

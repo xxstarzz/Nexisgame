@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -35,36 +37,13 @@ import kotlin.math.sin
 private sealed class RenderItem(val sortZ: Float) {
     class Wall(val wall: RoomWall) : RenderItem(wall.z + wall.d / 2f)
     class CrateItem(val crate: Crate) : RenderItem(crate.z + 0.45f)
-    class CampfireItem(val cf: Campfire) : RenderItem(cf.z)
     class ShrineItem(val shrine: Shrine) : RenderItem(shrine.z + 0.35f)
     class GemItem(val gem: Gem) : RenderItem(gem.z)
     class PickupItem(val pk: WorldPickup) : RenderItem(pk.z)
-    class EnemyItem(val enemy: Enemy) : RenderItem(enemy.z)
+    class EnemyItem(val enemy: Enemy) : RenderItem(if (enemy.climbY > 0.20f) enemy.z + 4.5f else enemy.z)
     class HeroItem(val z: Float) : RenderItem(z)
     class WeaponItem(val w: WeaponInstance, val wx: Float, val wy: Float, z: Float) : RenderItem(z)
     class ProjectileItem(val p: Projectile) : RenderItem(p.z)
-    class GateItem(val wall: BarrierWall, sortZ: Float) : RenderItem(sortZ)
-}
-
-/**
- * Splits locked corner barriers around the solid ±58 room walls so glowing gates
- * sit cleanly inside the open doorway gaps instead of z-fighting across stone walls.
- */
-private fun openGapSegments(g: BarrierWall): List<BarrierWall> {
-    if (g.unlockWave != PlaygroundWorld.CORNER_UNLOCK_WAVE) return listOf(g)
-    return if (g.w < g.d) {
-        val sign = if (g.z >= 0f) 1f else -1f
-        listOf(
-            BarrierWall(g.x, sign * 36f, g.w, 12f, g.unlockWave, g.colorHex),
-            BarrierWall(g.x, sign * 82f, g.w, 16f, g.unlockWave, g.colorHex),
-        )
-    } else {
-        val sign = if (g.x >= 0f) 1f else -1f
-        listOf(
-            BarrierWall(sign * 36f, g.z, 12f, g.d, g.unlockWave, g.colorHex),
-            BarrierWall(sign * 82f, g.z, 16f, g.d, g.unlockWave, g.colorHex),
-        )
-    }
 }
 
 @Composable
@@ -74,11 +53,32 @@ fun ArenaCanvas(
     modifier: Modifier = Modifier,
     mouseAimScreenPos: Offset? = null,
 ) {
+    ArenaCanvas(
+        engine = engine,
+        frameTickProvider = { frameTick },
+        modifier = modifier,
+        mouseAimScreenPos = mouseAimScreenPos,
+    )
+}
+
+@Composable
+fun ArenaCanvas(
+    engine: GameEngine,
+    frameTickProvider: () -> Long,
+    modifier: Modifier = Modifier,
+    mouseAimScreenPos: Offset? = null,
+) {
     val textMeasurer = rememberTextMeasurer(cacheSize = 256)
     val density = LocalDensity.current
+    val renderQueue = remember { ArrayList<RenderItem>(256) }
+    val tilePath = remember { Path() }
+    val boltPath = remember { Path() }
+    val arrowPath = remember { Path() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        @Suppress("UNUSED_EXPRESSION") frameTick
+        // Read frame tick inside the DrawScope so only the canvas redraws at 60fps
+        // without triggering full Compose UI recomposition every frame.
+        @Suppress("UNUSED_EXPRESSION") frameTickProvider()
 
         val minU = 10.dp.toPx()
         val maxU = 16.dp.toPx()
@@ -97,10 +97,17 @@ fun ArenaCanvas(
         fun sx(wx: Float) = camOffX + wx * u
         fun sy(wz: Float) = camOffY + wz * uz
 
-        // Soft twilight indigo backdrop + multi-layer parallax starfield for genuine 3D depth
+        val theme = engine.currentFloorTheme
+        val themeAccent = Color(theme.accentHex)
+        val themeMote = Color(theme.moteHex)
+        val themeWallTrim = Color(theme.wallTrimHex)
+        val bossLocked = engine.isBossFloorLocked()
+        val portalLocked = engine.isPortalLocked()
+
+        // Per-floor themed sky backdrop + multi-layer parallax atmospheric sparks
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFF0A0F24), Color(0xFF172042), Color(0xFF0B1024)),
+                colors = listOf(Color(theme.skyTopHex), Color(theme.skyMidHex), Color(theme.skyBotHex)),
             ),
         )
         for (s in 0 until 28) {
@@ -111,102 +118,96 @@ fun ArenaCanvas(
             val starY = (((baseFy * size.height - engine.camZ * uz * depth) % size.height) + size.height) % size.height
             val twinkle = 0.16f + 0.36f * (0.5f + 0.5f * sin(engine.worldTime * (1.2f + (s % 4) * 0.4f) + s))
             drawCircle(
-                color = if (s % 3 == 0) Color(0xFF7DD3FC).copy(alpha = twinkle) else Color(0xFFE2E8F0).copy(alpha = twinkle * 0.85f),
+                color = if (s % 3 == 0) themeAccent.copy(alpha = twinkle) else themeMote.copy(alpha = twinkle * 0.85f),
                 radius = (0.9f + depth * 9f) * ps,
                 center = Offset(starX, starY),
             )
         }
 
-        val arenaHalf = PlaygroundWorld.currentArenaHalf(engine.wave)
-        val tier = PlaygroundWorld.expansionTier(engine.wave)
-        val nextGate = PlaygroundWorld.nextGateWave(engine.wave)
-        val hasOuterGates = tier >= 1 && nextGate != null
-        val unlockedRings = PlaygroundWorld.unlockedRingCount(engine.wave)
+        val arenaHalf = PlaygroundWorld.currentArenaHalf()
         val viewPad = 14f
         val viewMinX = engine.camX - halfW / u - viewPad
         val viewMaxX = engine.camX + halfW / u + viewPad
         val viewMinZ = engine.camZ - halfH / uz - viewPad
         val viewMaxZ = engine.camZ + halfH / uz + viewPad
         val borderWallH = WALL_HEIGHT_U * 1.15f * u
-        val tierAccent = Color(PlaygroundWorld.gateColorForTier(tier)).blendToward(Color(0xFFE2E8F0), 0.18f)
 
         val floorMinX = viewMinX.coerceAtLeast(-arenaHalf)
         val floorMaxX = viewMaxX.coerceAtMost(arenaHalf)
         val floorMinZ = viewMinZ.coerceAtLeast(-arenaHalf)
         val floorMaxZ = viewMaxZ.coerceAtMost(arenaHalf)
 
-        // Outer North perimeter: low-profile recessed emitter rail when outer gates open, full 3D fortress wall otherwise
+        // Outer North perimeter: full themed 3D fortress wall
         if (viewMinZ <= -arenaHalf + borderWallH / uz + 8f && floorMaxX > floorMinX) {
             val nl = sx(floorMinX)
             val nw = (floorMaxX - floorMinX) * u
             val arenaTop = sy(-arenaHalf)
-            if (hasOuterGates) {
-                val railH = u * 0.30f
-                drawRect(Color(0xFF1F294D), Offset(nl, arenaTop - railH), Size(nw, railH))
-                drawRect(tierAccent.copy(alpha = 0.50f), Offset(nl, arenaTop - railH * 0.38f), Size(nw, railH * 0.38f))
-            } else {
-                val extL = if (floorMinX <= -arenaHalf + 0.01f) u * 0.55f else 0f
-                val extR = if (floorMaxX >= arenaHalf - 0.01f) u * 0.55f else 0f
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF3E4C82), Color(0xFF232C52), Color(0xFF181F3D)),
-                        startY = arenaTop - borderWallH,
-                        endY = arenaTop,
-                    ),
-                    topLeft = Offset(nl - extL, arenaTop - borderWallH),
-                    size = Size(nw + extL + extR, borderWallH),
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF6374B2), Color(0xFF43528A)),
-                        startY = arenaTop - borderWallH - u * 0.42f,
-                        endY = arenaTop - borderWallH,
-                    ),
-                    topLeft = Offset(nl - extL, arenaTop - borderWallH - u * 0.42f),
-                    size = Size(nw + extL + extR, u * 0.42f),
-                )
-                drawLine(WarmBrass.copy(alpha = 0.55f), Offset(nl - extL, arenaTop - borderWallH), Offset(nl + nw + extR, arenaTop - borderWallH), 1.8f * ps)
-                var nx = floor((floorMinX + arenaHalf) / 4f) * 4f - arenaHalf + 4f
-                if (nx < -arenaHalf + 4f) nx = -arenaHalf + 4f
-                while (nx < floorMaxX - 0.5f) {
-                    drawLine(Color(0xFF141B36).copy(alpha = 0.65f), Offset(sx(nx), arenaTop - borderWallH + u * 0.06f), Offset(sx(nx), arenaTop), 1.5f * ps)
-                    drawLine(Color(0xFF6E82BD).copy(alpha = 0.22f), Offset(sx(nx) + 1.4f * ps, arenaTop - borderWallH + u * 0.08f), Offset(sx(nx) + 1.4f * ps, arenaTop - u * 0.08f), 1.1f * ps)
-                    nx += 4f
-                }
+            val wFrontHi = Color(theme.wallFrontHiHex)
+            val wFrontLo = Color(theme.wallFrontLoHex)
+            val wTopHi = Color(theme.wallTopHiHex)
+            val wTopLo = Color(theme.wallTopLoHex)
+            val extL = if (floorMinX <= -arenaHalf + 0.01f) u * 0.55f else 0f
+            val extR = if (floorMaxX >= arenaHalf - 0.01f) u * 0.55f else 0f
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(wFrontHi, wFrontHi.blendToward(wFrontLo, 0.55f), wFrontLo),
+                    startY = arenaTop - borderWallH,
+                    endY = arenaTop,
+                ),
+                topLeft = Offset(nl - extL, arenaTop - borderWallH),
+                size = Size(nw + extL + extR, borderWallH),
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(wTopHi, wTopLo),
+                    startY = arenaTop - borderWallH - u * 0.42f,
+                    endY = arenaTop - borderWallH,
+                ),
+                topLeft = Offset(nl - extL, arenaTop - borderWallH - u * 0.42f),
+                size = Size(nw + extL + extR, u * 0.42f),
+            )
+            drawLine(themeWallTrim.copy(alpha = 0.65f), Offset(nl - extL, arenaTop - borderWallH), Offset(nl + nw + extR, arenaTop - borderWallH), 1.8f * ps)
+            var nx = floor((floorMinX + arenaHalf) / 4f) * 4f - arenaHalf + 4f
+            if (nx < -arenaHalf + 4f) nx = -arenaHalf + 4f
+            while (nx < floorMaxX - 0.5f) {
+                drawLine(wFrontLo.mulShade(0.50f).copy(alpha = 0.65f), Offset(sx(nx), arenaTop - borderWallH + u * 0.06f), Offset(sx(nx), arenaTop), 1.5f * ps)
+                drawLine(wTopHi.copy(alpha = 0.24f), Offset(sx(nx) + 1.4f * ps, arenaTop - borderWallH + u * 0.08f), Offset(sx(nx) + 1.4f * ps, arenaTop - u * 0.08f), 1.1f * ps)
+                nx += 4f
             }
         }
 
-        // Courtyard 2.5D base floor (viewport-clipped for fast rendering at Wave 1000)
+        // Courtyard 2.5D base floor (themed per tower floor)
         if (floorMaxX > floorMinX && floorMaxZ > floorMinZ) {
             drawRect(
-                color = Color(0xFF1B223E),
+                color = Color(theme.floorBaseHex),
                 topLeft = Offset(sx(floorMinX), sy(floorMinZ)),
                 size = Size((floorMaxX - floorMinX) * u, (floorMaxZ - floorMinZ) * uz),
             )
         }
 
-        // Subtle checkered stone deck tiles (strictly snapped & clamped inside ±arenaHalf)
+        // Subtle checkered stone deck tiles (batched into one Path draw call per frame)
         val tileStep = 4f
         val startTileX = floor(floorMinX / tileStep).toInt()
         val endTileX = floor(floorMaxX / tileStep).toInt()
         val startTileZ = floor(floorMinZ / tileStep).toInt()
         val endTileZ = floor(floorMaxZ / tileStep).toInt()
+        val floorTileColor = Color(theme.floorTileHex)
+        tilePath.reset()
         for (ix in startTileX..endTileX) {
             val x0 = (ix * tileStep).coerceAtLeast(-arenaHalf)
             val x1 = ((ix + 1) * tileStep).coerceAtMost(arenaHalf)
             if (x1 <= x0) continue
+            val sx0 = sx(x0)
+            val sx1 = sx(x1)
             for (iz in startTileZ..endTileZ) {
                 if (((ix + iz) and 1) != 0) continue
                 val z0 = (iz * tileStep).coerceAtLeast(-arenaHalf)
                 val z1 = ((iz + 1) * tileStep).coerceAtMost(arenaHalf)
                 if (z1 <= z0) continue
-                drawRect(
-                    color = Color(0xFF222A4B),
-                    topLeft = Offset(sx(x0), sy(z0)),
-                    size = Size((x1 - x0) * u, (z1 - z0) * uz),
-                )
+                tilePath.addRect(Rect(sx0, sy(z0), sx1, sy(z1)))
             }
         }
+        drawPath(tilePath, floorTileColor)
 
         // Inner Ambient Occlusion gradients hugging North & West perimeter walls
         if (floorMaxX > floorMinX && floorMaxZ > floorMinZ) {
@@ -236,23 +237,23 @@ fun ArenaCanvas(
             }
         }
 
-        // Cardinal inlaid energy walkways (soft recessed teal-slate runners)
-        val roadFill = Color(0xFF38BDF8).copy(alpha = 0.055f)
-        val roadEdge = Color(0xFF7DD3FC).copy(alpha = 0.16f)
+        // Cardinal inlaid energy walkways (tinted to match the floor theme)
+        val roadFill = Color(theme.roadFillHex).copy(alpha = 0.08f)
+        val roadEdge = Color(theme.roadEdgeHex).copy(alpha = 0.22f)
         if (floorMaxZ > floorMinZ) {
             drawRect(roadFill, Offset(sx(-2.6f), sy(floorMinZ)), Size(5.2f * u, (floorMaxZ - floorMinZ) * uz))
             drawLine(roadEdge, Offset(sx(-2.6f), sy(floorMinZ)), Offset(sx(-2.6f), sy(floorMaxZ)), strokeWidth = 1.2f * ps)
             drawLine(roadEdge, Offset(sx(2.6f), sy(floorMinZ)), Offset(sx(2.6f), sy(floorMaxZ)), strokeWidth = 1.2f * ps)
-            drawLine(roadEdge.copy(alpha = 0.10f), Offset(sx(0f), sy(floorMinZ)), Offset(sx(0f), sy(floorMaxZ)), strokeWidth = 1.6f * ps)
+            drawLine(roadEdge.copy(alpha = 0.12f), Offset(sx(0f), sy(floorMinZ)), Offset(sx(0f), sy(floorMaxZ)), strokeWidth = 1.6f * ps)
         }
         if (floorMaxX > floorMinX) {
             drawRect(roadFill, Offset(sx(floorMinX), sy(-2.6f)), Size((floorMaxX - floorMinX) * u, 5.2f * uz))
             drawLine(roadEdge, Offset(sx(floorMinX), sy(-2.6f)), Offset(sx(floorMaxX), sy(-2.6f)), strokeWidth = 1.2f * ps)
             drawLine(roadEdge, Offset(sx(floorMinX), sy(2.6f)), Offset(sx(floorMaxX), sy(2.6f)), strokeWidth = 1.2f * ps)
-            drawLine(roadEdge.copy(alpha = 0.10f), Offset(sx(floorMinX), sy(0f)), Offset(sx(floorMaxX), sy(0f)), strokeWidth = 1.6f * ps)
+            drawLine(roadEdge.copy(alpha = 0.12f), Offset(sx(floorMinX), sy(0f)), Offset(sx(floorMaxX), sy(0f)), strokeWidth = 1.6f * ps)
         }
 
-        // Inner 8 Biome Pads (raised 3D beveled stone terraces + south lip thickness)
+        // Random Floor Biome Pads (raised 3D beveled stone terraces + south lip thickness)
         val slabLip = u * 0.22f
         for (b in PlaygroundWorld.biomePads) {
             if (b.x + b.w / 2f < viewMinX || b.x - b.w / 2f > viewMaxX || b.z + b.d / 2f < viewMinZ || b.z - b.d / 2f > viewMaxZ) continue
@@ -264,7 +265,6 @@ fun ArenaCanvas(
             val bcy = sy(b.z)
             val borderCol = Color(b.borderHex).blendToward(Color(0xFFE2E8F0), 0.14f)
             val floorCol = Color(b.floorHex).blendToward(DeepTwilight, 0.26f)
-            val unlocked = PlaygroundWorld.isBiomeUnlocked(b, engine.wave)
 
             // 3D terrace south cliff thickness + drop shadow
             drawRoundRect(
@@ -295,169 +295,70 @@ fun ArenaCanvas(
             )
             val inset = 4.5f * ps
             drawRoundRect(
-                color = borderCol.copy(alpha = if (unlocked) 0.16f else 0.08f),
+                color = borderCol.copy(alpha = 0.16f),
                 topLeft = Offset(bl + inset, bt + inset),
                 size = Size((bw - inset * 2f).coerceAtLeast(1f), (bd - inset * 2f).coerceAtLeast(1f)),
                 cornerRadius = CornerRadius(u * 0.72f, uz * 0.72f),
                 style = Stroke(width = 1.2f * ps),
             )
             drawRoundRect(
-                color = borderCol.copy(alpha = if (unlocked) 0.58f else 0.34f),
+                color = borderCol.copy(alpha = 0.58f),
                 topLeft = Offset(bl, bt),
                 size = Size(bw, bd),
                 cornerRadius = CornerRadius(u * 0.9f, uz * 0.9f),
                 style = Stroke(width = 2.4f * ps),
             )
             drawBiomeLandmarks25D(b, bcx, bcy, u, uz, ps, engine.worldTime)
-
-            if (!unlocked) {
-                drawRoundRect(
-                    color = Color(0xFF0A0F24).copy(alpha = 0.62f),
-                    topLeft = Offset(bl, bt),
-                    size = Size(bw, bd),
-                    cornerRadius = CornerRadius(u * 0.9f, uz * 0.9f),
-                )
-                val pulse = 0.78f + sin(engine.worldTime * 2.6f) * 0.18f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(borderCol.copy(alpha = 0.22f * pulse), Color.Transparent),
-                        center = Offset(bcx, bcy),
-                        radius = 3.2f * u,
-                    ),
-                    radius = 3.2f * u,
-                    center = Offset(bcx, bcy),
-                )
-                drawRoundRect(borderCol.mulShade(0.65f), Offset(bcx - u * 0.72f, bcy - u * 0.34f), Size(u * 1.52f, u * 1.18f), CornerRadius(u * 0.24f))
-                drawRoundRect(borderCol.copy(alpha = 0.90f * pulse), Offset(bcx - u * 0.76f, bcy - u * 0.42f), Size(u * 1.52f, u * 1.18f), CornerRadius(u * 0.24f))
-                drawArc(
-                    color = borderCol.copy(alpha = 0.92f * pulse),
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = false,
-                    topLeft = Offset(bcx - u * 0.45f, bcy - u * 0.98f),
-                    size = Size(u * 0.90f, u * 1.08f),
-                    style = Stroke(width = u * 0.20f, cap = StrokeCap.Round),
-                )
-                drawCircle(SoftInk, radius = u * 0.18f, center = Offset(bcx, bcy + u * 0.14f))
-
-                val pillW = u * 2.2f
-                val pillH = u * 0.76f
-                val pillY = bcy + u * 1.05f
-                drawRoundRect(SoftInk.copy(alpha = 0.85f), Offset(bcx - pillW / 2f, pillY), Size(pillW, pillH), CornerRadius(pillH * 0.5f))
-                drawRoundRect(borderCol.copy(alpha = 0.65f), Offset(bcx - pillW / 2f, pillY), Size(pillW, pillH), CornerRadius(pillH * 0.5f), style = Stroke(1.3f * ps))
-                val badgeFontSp = with(density) { (u * 0.42f).toSp() }
-                val badgeStyle = TextStyle(
-                    color = borderCol.copy(alpha = 0.96f),
-                    fontSize = badgeFontSp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.SansSerif,
-                )
-                val badgeLayout = textMeasurer.measure("W${b.unlockWave}", style = badgeStyle)
-                drawText(
-                    textLayoutResult = badgeLayout,
-                    topLeft = Offset(
-                        bcx - badgeLayout.size.width * 0.5f,
-                        pillY + (pillH - badgeLayout.size.height) * 0.5f,
-                    ),
-                )
-            }
         }
 
-        // Visible Frontier Biome Pads (3D raised terraces + 1-ring peek-ahead behind outer gates!)
-        val frontierMaxRing = if (tier >= 1) {
-            (unlockedRings + 1).coerceAtMost(PlaygroundWorld.MAX_TIER - 1)
-        } else 0
-        val visibleFrontier = PlaygroundWorld.visibleFrontierCells(viewMinX, viewMaxX, viewMinZ, viewMaxZ, frontierMaxRing)
-        val frontierPillarsVisible = ArrayList<RoomWall>(visibleFrontier.size * 2)
-        for ((bx, bz) in visibleFrontier) {
-            val b = PlaygroundWorld.frontierBiomePad(bx, bz) ?: continue
-            val isUnlocked = engine.wave >= b.unlockWave
-            if (isUnlocked) frontierPillarsVisible.addAll(PlaygroundWorld.frontierPillars(bx, bz))
-            val bl = sx(b.x - b.w / 2f)
-            val bt = sy(b.z - b.d / 2f)
-            val bw = b.w * u
-            val bd = b.d * uz
-            val bcx = sx(b.x)
-            val bcy = sy(b.z)
-            val borderCol = Color(b.borderHex).blendToward(Color(0xFFE2E8F0), 0.14f)
-            val floorCol = Color(b.floorHex).blendToward(DeepTwilight, 0.30f)
-
-            if (isUnlocked) {
-                drawRoundRect(
-                    color = floorCol.mulShade(0.55f),
-                    topLeft = Offset(bl, bt + slabLip * 0.85f),
-                    size = Size(bw, bd),
-                    cornerRadius = CornerRadius(u * 0.85f, uz * 0.85f),
-                )
-            }
-            drawRoundRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        floorCol.blendToward(borderCol, 0.12f).copy(alpha = if (isUnlocked) 1f else 0.42f),
-                        floorCol.copy(alpha = if (isUnlocked) 1f else 0.36f),
-                        floorCol.blendToward(DeepTwilight, 0.38f).copy(alpha = if (isUnlocked) 1f else 0.30f),
-                    ),
-                    center = Offset(bcx, bcy),
-                    radius = (bw.coerceAtLeast(bd) * 0.65f).coerceAtLeast(10f),
-                ),
-                topLeft = Offset(bl, bt),
-                size = Size(bw, bd),
-                cornerRadius = CornerRadius(u * 0.85f, uz * 0.85f),
-            )
-            drawRoundRect(
-                color = borderCol.copy(alpha = if (isUnlocked) 0.52f else 0.24f),
-                topLeft = Offset(bl, bt),
-                size = Size(bw, bd),
-                cornerRadius = CornerRadius(u * 0.85f, uz * 0.85f),
-                style = Stroke(width = (if (isUnlocked) 2.2f else 1.4f) * ps),
-            )
-            if (isUnlocked) {
-                drawBiomeLandmarks25D(b, bcx, bcy, u, uz, ps, engine.worldTime)
-            } else {
-                drawRoundRect(Color(0xFF0A0F24).copy(alpha = 0.54f), Offset(bl, bt), Size(bw, bd), CornerRadius(u * 0.85f, uz * 0.85f))
-            }
-        }
-
-        // Center Courtyard Nexus Hub (soft inlaid brass & teal compass rings)
+        // Center Courtyard Nexus Hub + 2.5D Center Spawn Portal (takes player to next Tower Floor when cleared)
         val hubX = sx(0f)
         val hubY = sy(0f)
         if (abs(engine.camX) < halfW / u + 16f && abs(engine.camZ) < halfH / uz + 16f) {
             drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(hubX, hubY),
-                    radius = 11f * u,
-                ),
-                topLeft = Offset(hubX - 10.6f * u, hubY - 10.6f * uz),
-                size = Size(21.2f * u, 21.2f * uz),
+                color = themeAccent.copy(alpha = 0.24f),
+                topLeft = Offset(hubX - 9.2f * u, hubY - 9.2f * uz),
+                size = Size(18.4f * u, 18.4f * uz),
+                style = Stroke(2.0f * ps),
             )
-            drawOval(Color(0xFF7DD3FC).copy(alpha = 0.30f), Offset(hubX - 9.6f * u, hubY - 9.6f * uz), Size(19.2f * u, 19.2f * uz), style = Stroke(2.2f * ps))
             withTransform({
                 scale(1f, Z_SCALE, Offset(hubX, hubY))
                 rotate(engine.worldTime * 16f, Offset(hubX, hubY))
             }) {
                 for (k in 0 until 4) {
                     drawArc(
-                        color = WarmBrass.copy(alpha = 0.54f),
+                        color = themeWallTrim.copy(alpha = 0.50f),
                         startAngle = k * 90f + 14f,
                         sweepAngle = 52f,
                         useCenter = false,
                         topLeft = Offset(hubX - 6.8f * u, hubY - 6.8f * u),
                         size = Size(13.6f * u, 13.6f * u),
-                        style = Stroke(width = 2.8f * ps, cap = StrokeCap.Round),
+                        style = Stroke(width = 2.6f * ps, cap = StrokeCap.Round),
                     )
                 }
             }
-            drawOval(WarmBrass.copy(alpha = 0.38f), Offset(hubX - 3.8f * u, hubY - 3.8f * uz), Size(7.6f * u, 7.6f * uz), style = Stroke(1.8f * ps))
+            drawCenterSpawnPortal25D(
+                portal = engine.centerPortal,
+                cx = hubX,
+                cy = hubY,
+                u = u,
+                uz = uz,
+                ps = ps,
+                worldTime = engine.worldTime,
+                theme = theme,
+                bossLocked = bossLocked,
+            )
         }
 
-        // Viewport-clipped Side & South 3D diorama cliff slab borders
+        // Viewport-clipped Side & South 3D diorama cliff slab borders (themed per floor)
+        val cliffHi = Color(theme.wallFrontHiHex)
+        val cliffLo = Color(theme.wallFrontLoHex)
         if (floorMaxZ > floorMinZ) {
             val topSy = sy(floorMinZ)
             val spanH = (floorMaxZ - floorMinZ) * uz
-            val railW = if (hasOuterGates) u * 0.26f else u * 0.55f
-            val sideCol = if (hasOuterGates) Color(0xFF1F294D) else Color(0xFF28325C)
-            val trimCol = if (hasOuterGates) tierAccent.copy(alpha = 0.50f) else WarmBrass.copy(alpha = 0.54f)
+            val railW = u * 0.55f
+            val sideCol = cliffHi.blendToward(cliffLo, 0.45f)
+            val trimCol = themeWallTrim.copy(alpha = 0.62f)
             if (viewMinX <= -arenaHalf + 1f) {
                 val lx = sx(-arenaHalf)
                 drawRect(sideCol, Offset(lx - railW, topSy), Size(railW, spanH))
@@ -473,17 +374,12 @@ fun ArenaCanvas(
             val sl = sx(floorMinX)
             val sw = (floorMaxX - floorMinX) * u
             val by = sy(arenaHalf)
-            val railH = if (hasOuterGates) u * 0.30f else u * 1.45f
-            val extL = if (floorMinX <= -arenaHalf + 0.01f) u * (if (hasOuterGates) 0.26f else 0.55f) else 0f
-            val extR = if (floorMaxX >= arenaHalf - 0.01f) u * (if (hasOuterGates) 0.26f else 0.55f) else 0f
-            // Sculpted floating island underside rock cliff when arena boundary is closed!
+            val railH = u * 1.45f
+            val extL = if (floorMinX <= -arenaHalf + 0.01f) u * 0.55f else 0f
+            val extR = if (floorMaxX >= arenaHalf - 0.01f) u * 0.55f else 0f
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = if (hasOuterGates) {
-                        listOf(Color(0xFF1F294D), Color(0xFF151C38))
-                    } else {
-                        listOf(Color(0xFF2A345C), Color(0xFF171E3B), Color(0xFF0C1124))
-                    },
+                    colors = listOf(cliffHi.mulShade(0.85f), cliffLo, cliffLo.mulShade(0.55f)),
                     startY = by,
                     endY = by + railH,
                 ),
@@ -491,7 +387,7 @@ fun ArenaCanvas(
                 size = Size(sw + extL + extR, railH),
             )
             drawRect(
-                color = if (hasOuterGates) tierAccent.copy(alpha = 0.50f) else WarmBrass.copy(alpha = 0.60f),
+                color = themeWallTrim.copy(alpha = 0.65f),
                 topLeft = Offset(sl - extL, by),
                 size = Size(sw + extL + extR, u * 0.14f),
             )
@@ -517,24 +413,7 @@ fun ArenaCanvas(
             )
         }
 
-        // Campfire & Shrine ground aura rings (skip locked corner campfires!)
-        for (cf in PlaygroundWorld.campfires) {
-            if (engine.wave < cf.unlockWave) continue
-            if (cf.x + cf.r < viewMinX || cf.x - cf.r > viewMaxX || cf.z + cf.r < viewMinZ || cf.z - cf.r > viewMaxZ) continue
-            val px = sx(cf.x)
-            val py = sy(cf.z)
-            val pulse = 0.95f + sin(engine.worldTime * 4.5f) * 0.05f
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFDBA74).copy(alpha = 0.24f), Color(0xFF4ADE80).copy(alpha = 0.09f), Color.Transparent),
-                    center = Offset(px, py),
-                    radius = cf.r * u * 1.18f,
-                ),
-                topLeft = Offset(px - cf.r * u * pulse, py - cf.r * uz * pulse),
-                size = Size(cf.r * 2f * u * pulse, cf.r * 2f * uz * pulse),
-            )
-            drawOval(Color(0xFF4ADE80).copy(alpha = 0.45f), Offset(px - cf.r * u, py - cf.r * uz), Size(cf.r * 2f * u, cf.r * 2f * uz), style = Stroke(2.0f * ps))
-        }
+        // Shrine ground aura ring
         engine.shrine?.let { sh ->
             if (sh.x + sh.r >= viewMinX && sh.x - sh.r <= viewMaxX && sh.z + sh.r >= viewMinZ && sh.z - sh.r <= viewMaxZ) {
                 val px = sx(sh.x)
@@ -569,8 +448,9 @@ fun ArenaCanvas(
             }
         }
 
-        // Ground Shock Rings
+        // Ground Shock Rings (viewport-culled)
         for (rg in engine.rings) {
+            if (rg.x + rg.maxR < viewMinX || rg.x - rg.maxR > viewMaxX || rg.z + rg.maxR < viewMinZ || rg.z - rg.maxR > viewMaxZ) continue
             val ratio = (1f - rg.life / rg.maxLife).coerceIn(0f, 1f)
             val rx = rg.maxR * u * (0.25f + ratio * 0.75f)
             val ry = rx * Z_SCALE
@@ -582,8 +462,9 @@ fun ArenaCanvas(
             )
         }
 
-        // Telegraphed Boss Danger Zones
+        // Telegraphed Boss Danger Zones (viewport-culled)
         for (dz in engine.dangerZones) {
+            if (dz.x + dz.radius < viewMinX || dz.x - dz.radius > viewMaxX || dz.z + dz.radius < viewMinZ || dz.z - dz.radius > viewMaxZ) continue
             val prog = (1f - (dz.life / dz.maxLife).coerceAtLeast(0f)).coerceIn(0f, 1f)
             val rx = dz.radius * u
             val ry = dz.radius * uz
@@ -600,9 +481,6 @@ fun ArenaCanvas(
         for (w in PlaygroundWorld.roomWalls) {
             if (w.x + w.w / 2f < viewMinX || w.x - w.w / 2f > viewMaxX || w.z + w.d / 2f < viewMinZ || w.z - w.d / 2f > viewMaxZ) continue
             drawBoxCastShadow(sx(w.x - w.w / 2f), sy(w.z - w.d / 2f), w.w * u, w.d * uz, wallShadowH, alpha = 0.28f)
-        }
-        for (w in frontierPillarsVisible) {
-            drawBoxCastShadow(sx(w.x - w.w / 2f), sy(w.z - w.d / 2f), w.w * u, w.d * uz, wallShadowH, alpha = 0.25f)
         }
 
         // Soft weapon nexus tethers + 3D ground shadows underneath orbiting weapons
@@ -629,68 +507,54 @@ fun ArenaCanvas(
             drawWeaponTether(hx, heroDrawY - u * 0.2f, pos.first, pos.second, w.type.accentHex, u)
         }
 
-        // ---- Unified 2.5D Painter's Algorithm Depth Sort (including 3D Energy Gates!) ----
-        val renderQueue = ArrayList<RenderItem>(
-            PlaygroundWorld.roomWalls.size + frontierPillarsVisible.size + engine.crates.size + engine.enemies.size +
-                engine.gems.size + engine.pickups.size + engine.projectiles.size + 32
-        )
-        PlaygroundWorld.roomWalls.forEach { w ->
+        // ---- Unified 2.5D Painter's Algorithm Depth Sort (reused queue + full viewport culling) ----
+        renderQueue.clear()
+        for (w in PlaygroundWorld.roomWalls) {
             if (w.x + w.w / 2f >= viewMinX && w.x - w.w / 2f <= viewMaxX && w.z + w.d / 2f >= viewMinZ && w.z - w.d / 2f <= viewMaxZ) {
                 renderQueue.add(RenderItem.Wall(w))
             }
         }
-        frontierPillarsVisible.forEach { renderQueue.add(RenderItem.Wall(it)) }
-        engine.crates.forEach { renderQueue.add(RenderItem.CrateItem(it)) }
-        PlaygroundWorld.campfires.forEach { cf ->
-            if (engine.wave >= cf.unlockWave) renderQueue.add(RenderItem.CampfireItem(cf))
-        }
-        engine.shrine?.let { renderQueue.add(RenderItem.ShrineItem(it)) }
-        engine.gems.forEach { renderQueue.add(RenderItem.GemItem(it)) }
-        engine.pickups.forEach { renderQueue.add(RenderItem.PickupItem(it)) }
-        engine.enemies.forEach { if (!it.dead) renderQueue.add(RenderItem.EnemyItem(it)) }
-        renderQueue.add(RenderItem.HeroItem(engine.playerZ))
-        weaponPositions.forEach { (w, pos, wz) ->
-            renderQueue.add(RenderItem.WeaponItem(w, pos.first, pos.second, wz))
-        }
-        engine.projectiles.forEach { renderQueue.add(RenderItem.ProjectileItem(it)) }
-
-        val gatePulse = 0.78f + sin(engine.worldTime * 3.8f) * 0.22f
-        for (g in PlaygroundWorld.sealedBarriers) {
-            if (engine.wave < g.unlockWave) {
-                for (seg in openGapSegments(g)) {
-                    if (seg.x + seg.w / 2f >= viewMinX && seg.x - seg.w / 2f <= viewMaxX &&
-                        seg.z + seg.d / 2f >= viewMinZ && seg.z - seg.d / 2f <= viewMaxZ
-                    ) {
-                        renderQueue.add(RenderItem.GateItem(seg, seg.z + seg.d * 0.5f))
-                    }
-                }
+        for (c in engine.crates) {
+            if (c.x in viewMinX..viewMaxX && c.z in viewMinZ..viewMaxZ) {
+                renderQueue.add(RenderItem.CrateItem(c))
             }
         }
-        for (g in PlaygroundWorld.outerFrontierGates(engine.wave)) {
-            val gxMin = (g.x - g.w / 2f).coerceAtLeast(viewMinX - 2f)
-            val gxMax = (g.x + g.w / 2f).coerceAtMost(viewMaxX + 2f)
-            val gzMin = (g.z - g.d / 2f).coerceAtLeast(viewMinZ - 2f)
-            val gzMax = (g.z + g.d / 2f).coerceAtMost(viewMaxZ + 2f)
-            if (gxMax <= gxMin || gzMax <= gzMin) continue
-            val clipped = BarrierWall(
-                (gxMin + gxMax) * 0.5f,
-                (gzMin + gzMax) * 0.5f,
-                gxMax - gxMin,
-                gzMax - gzMin,
-                g.unlockWave,
-                g.colorHex,
-            )
-            val sortZ = if (clipped.w > clipped.d) clipped.z else clipped.z + clipped.d * 0.5f
-            renderQueue.add(RenderItem.GateItem(clipped, sortZ))
+        engine.shrine?.let { sh ->
+            if (sh.x in viewMinX..viewMaxX && sh.z in viewMinZ..viewMaxZ) {
+                renderQueue.add(RenderItem.ShrineItem(sh))
+            }
+        }
+        for (g in engine.gems) {
+            if (g.x in viewMinX..viewMaxX && g.z in viewMinZ..viewMaxZ) {
+                renderQueue.add(RenderItem.GemItem(g))
+            }
+        }
+        for (pk in engine.pickups) {
+            if (pk.x in viewMinX..viewMaxX && pk.z in viewMinZ..viewMaxZ) {
+                renderQueue.add(RenderItem.PickupItem(pk))
+            }
+        }
+        for (e in engine.enemies) {
+            if (!e.dead && e.x in viewMinX..viewMaxX && e.z in viewMinZ..viewMaxZ) {
+                renderQueue.add(RenderItem.EnemyItem(e))
+            }
+        }
+        renderQueue.add(RenderItem.HeroItem(engine.playerZ))
+        for ((w, pos, wz) in weaponPositions) {
+            renderQueue.add(RenderItem.WeaponItem(w, pos.first, pos.second, wz))
+        }
+        for (p in engine.projectiles) {
+            if (p.x in viewMinX..viewMaxX && p.z in viewMinZ..viewMaxZ) {
+                renderQueue.add(RenderItem.ProjectileItem(p))
+            }
         }
 
         renderQueue.sortBy { it.sortZ }
 
         for (item in renderQueue) {
             when (item) {
-                is RenderItem.Wall -> drawExtrudedWall25D(item.wall, sx(item.wall.x - item.wall.w / 2f), sy(item.wall.z - item.wall.d / 2f), u, uz, ps)
+                is RenderItem.Wall -> drawExtrudedWall25D(item.wall, sx(item.wall.x - item.wall.w / 2f), sy(item.wall.z - item.wall.d / 2f), u, uz, ps, theme)
                 is RenderItem.CrateItem -> drawExtrudedCrate25D(item.crate, sx(item.crate.x), sy(item.crate.z), u, uz, ps)
-                is RenderItem.CampfireItem -> drawCampfire25D(sx(item.cf.x), sy(item.cf.z), u, ps, engine.worldTime)
                 is RenderItem.ShrineItem -> drawShrine25D(item.shrine, sx(item.shrine.x), sy(item.shrine.z), u, ps, engine.worldTime)
                 is RenderItem.GemItem -> drawGem25D(item.gem, sx(item.gem.x), sy(item.gem.z), u, ps, engine.worldTime)
                 is RenderItem.PickupItem -> drawPickup25D(item.pk, sx(item.pk.x), sy(item.pk.z), u, ps, engine.worldTime)
@@ -698,131 +562,39 @@ fun ArenaCanvas(
                 is RenderItem.HeroItem -> drawHero(engine, hx, hy, u)
                 is RenderItem.WeaponItem -> drawWeaponIconWorld(item.w, item.wx, item.wy, u, engine.worldTime)
                 is RenderItem.ProjectileItem -> drawProjectile25D(item.p, sx(item.p.x), sy(item.p.z), u, ps)
-                is RenderItem.GateItem -> {
-                    val g = item.wall
-                    drawEnergyGate25D(
-                        sx(g.x - g.w / 2f),
-                        sy(g.z - g.d / 2f),
-                        g.w * u,
-                        g.d * uz,
-                        u,
-                        ps,
-                        Color(g.colorHex).blendToward(Color(0xFFE2E8F0), 0.14f),
-                        gatePulse,
-                        engine.worldTime,
-                    )
-                }
             }
         }
 
-        // 3-Stage Animated Dropping Gates (overload flare -> slam collapse -> ground shockwave)
-        for (dg in engine.droppingGates) {
-            val g = dg.wall
-            for (seg in openGapSegments(g)) {
-                val gxMin = (seg.x - seg.w / 2f).coerceAtLeast(viewMinX - 2f)
-                val gxMax = (seg.x + seg.w / 2f).coerceAtMost(viewMaxX + 2f)
-                val gzMin = (seg.z - seg.d / 2f).coerceAtLeast(viewMinZ - 2f)
-                val gzMax = (seg.z + seg.d / 2f).coerceAtMost(viewMaxZ + 2f)
-                if (gxMax <= gxMin || gzMax <= gzMin) continue
-                val p = (1f - (dg.life / dg.maxLife)).coerceIn(0f, 1f)
-                val baseCol = Color(seg.colorHex).blendToward(Color(0xFFE2E8F0), 0.15f)
-                val gx = sx(gxMin)
-                val gy = sy(gzMin)
-                val gw = (gxMax - gxMin) * u
-                val gd = (gzMax - gzMin) * uz
-                val baseBarH = u * 1.15f
-
-                if (p < 0.72f) {
-                    val hMult: Float
-                    val flareAlpha: Float
-                    val jitter: Float
-                    if (p < 0.20f) {
-                        val t = p / 0.20f
-                        hMult = 1.0f + 0.28f * t
-                        flareAlpha = 0.5f + 0.5f * t
-                        jitter = sin(p * 140f) * 3.0f * ps * t
-                    } else {
-                        val t = ((p - 0.20f) / 0.52f).coerceIn(0f, 1f)
-                        hMult = (1f - t * t * t) * 1.28f
-                        flareAlpha = 1f - t * 0.35f
-                        jitter = sin(p * 90f) * 1.6f * ps * (1f - t)
-                    }
-                    val barH = baseBarH * hMult.coerceAtLeast(0.02f)
-                    val topY = gy - barH
-                    val drawX = gx + jitter
-
-                    drawRect(baseCol.copy(alpha = 0.24f * flareAlpha), Offset(drawX - 4f * ps, gy - 4f * ps), Size(gw + 8f * ps, gd + 8f * ps))
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.78f * flareAlpha), baseCol.copy(alpha = 0.66f * flareAlpha), baseCol.copy(alpha = 0.26f * flareAlpha)),
-                            startY = topY,
-                            endY = gy + gd,
-                        ),
-                        topLeft = Offset(drawX, topY),
-                        size = Size(gw, gd + barH),
-                    )
-                    if (p >= 0.20f) {
-                        val t = ((p - 0.20f) / 0.52f).coerceIn(0f, 1f)
-                        val streakCount = ((gw.coerceAtLeast(gd) / (32f * ps)).toInt()).coerceIn(3, 18)
-                        val horiz = gw >= gd
-                        for (k in 0 until streakCount) {
-                            val frac = (k + 0.5f) / streakCount
-                            val sxk = if (horiz) drawX + gw * frac else drawX + gw * 0.5f
-                            val syk = if (horiz) gy + gd * 0.5f else gy + gd * frac
-                            val rise = (t * baseBarH * 1.85f) + (k % 3) * 8f * ps * t
-                            drawLine(
-                                color = (if (k % 2 == 0) Color.White else baseCol).copy(alpha = 0.78f * (1f - t)),
-                                start = Offset(sxk, syk - rise * 0.45f),
-                                end = Offset(sxk, syk - rise - 8f * ps),
-                                strokeWidth = 2.0f * ps,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
-                    drawLine(Color(0xFFFEF08A).copy(alpha = flareAlpha), Offset(drawX - 2f * ps, topY), Offset(drawX + gw + 2f * ps, topY), 3.0f * ps, StrokeCap.Round)
-                } else {
-                    val t = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
-                    val fade = (1f - t) * (1f - t)
-                    val spread = t * u * 2.8f
-                    drawRoundRect(baseCol.copy(alpha = 0.40f * fade), Offset(gx - spread, gy - spread), Size(gw + spread * 2f, gd + spread * 2f), CornerRadius(spread * 0.35f + 4f))
-                    drawRoundRect(Color(0xFFFEF08A).copy(alpha = 0.65f * fade), Offset(gx - spread, gy - spread), Size(gw + spread * 2f, gd + spread * 2f), CornerRadius(spread * 0.35f + 4f), style = Stroke(2.2f * ps * (1f - t * 0.45f)))
-                }
+        // 2.5D Teleportation Warp Beams (wraps hero, teleporters, and floor portals)
+        for (tb in engine.teleportBeams) {
+            if (tb.x in viewMinX..viewMaxX && tb.z in viewMinZ..viewMaxZ) {
+                drawTeleportBeam25D(tb, sx(tb.x), sy(tb.z), u, uz, ps, engine.worldTime)
             }
         }
 
-        // Gentle radial edge pulse when a gate drops
-        if (engine.gateFlashTimer > 0f) {
-            val f = (engine.gateFlashTimer / 1.40f).coerceIn(0f, 1f)
-            val flashCol = Color(engine.gateFlashColorHex)
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.Transparent, flashCol.copy(alpha = 0.20f * f * f)),
-                    center = Offset(halfW, halfH),
-                    radius = size.maxDimension * 0.72f,
-                ),
-            )
-        }
-
-        // Jagged Lightning Bolts
+        // Jagged Lightning Bolts (viewport-culled + reused Path)
         for (b in engine.bolts) {
+            if ((b.x1 !in viewMinX..viewMaxX && b.x2 !in viewMinX..viewMaxX) ||
+                (b.z1 !in viewMinZ..viewMaxZ && b.z2 !in viewMinZ..viewMaxZ)
+            ) continue
             val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
             val x1 = sx(b.x1)
             val y1 = sy(b.z1) - u * 0.45f
             val x2 = sx(b.x2)
             val y2 = sy(b.z2) - u * 0.45f
             val jitter = 8.5f * ps
-            val bp = Path().apply {
-                moveTo(x1, y1)
-                lineTo(x1 + (x2 - x1) * 0.33f + sin(engine.worldTime * 80f + b.x1) * jitter, y1 + (y2 - y1) * 0.33f + cos(engine.worldTime * 80f + b.z1) * jitter)
-                lineTo(x1 + (x2 - x1) * 0.66f - sin(engine.worldTime * 70f + b.x2) * jitter, y1 + (y2 - y1) * 0.66f - cos(engine.worldTime * 70f + b.z2) * jitter)
-                lineTo(x2, y2)
-            }
-            drawPath(bp, Color(b.colorHex).copy(alpha = alpha * 0.85f), style = Stroke(width = 3.8f * ps, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(bp, Color.White.copy(alpha = alpha * 0.92f), style = Stroke(width = 1.5f * ps, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            boltPath.reset()
+            boltPath.moveTo(x1, y1)
+            boltPath.lineTo(x1 + (x2 - x1) * 0.33f + sin(engine.worldTime * 80f + b.x1) * jitter, y1 + (y2 - y1) * 0.33f + cos(engine.worldTime * 80f + b.z1) * jitter)
+            boltPath.lineTo(x1 + (x2 - x1) * 0.66f - sin(engine.worldTime * 70f + b.x2) * jitter, y1 + (y2 - y1) * 0.66f - cos(engine.worldTime * 70f + b.z2) * jitter)
+            boltPath.lineTo(x2, y2)
+            drawPath(boltPath, Color(b.colorHex).copy(alpha = alpha * 0.85f), style = Stroke(width = 3.8f * ps, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(boltPath, Color.White.copy(alpha = alpha * 0.92f), style = Stroke(width = 1.5f * ps, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
 
-        // Elevated 3D Particles with faint sphere gleam
+        // Elevated 3D Particles with faint sphere gleam (viewport-culled)
         for (pt in engine.particles) {
+            if (pt.x !in viewMinX..viewMaxX || pt.z !in viewMinZ..viewMaxZ) continue
             val alpha = (pt.life / pt.maxLife).coerceIn(0f, 1f)
             drawCircle(
                 color = Color(pt.colorHex).copy(alpha = alpha * 0.92f),
@@ -831,13 +603,13 @@ fun ArenaCanvas(
             )
         }
 
-        // Foreground parallax atmospheric dust motes
+        // Foreground parallax atmospheric dust motes (tinted to floor theme)
         for (m in 0 until 12) {
             val mx = ((m * 137f + engine.worldTime * (12f + (m % 3) * 6f) - engine.camX * u * 0.20f) % size.width + size.width) % size.width
             val my = ((m * 211f - engine.worldTime * (9f + (m % 4) * 4f) - engine.camZ * uz * 0.20f) % size.height + size.height) % size.height
-            val a = 0.08f + 0.10f * (0.5f + 0.5f * sin(engine.worldTime * 2.0f + m))
+            val a = 0.08f + 0.11f * (0.5f + 0.5f * sin(engine.worldTime * 2.0f + m))
             drawCircle(
-                color = if (m % 2 == 0) Color(0xFF7DD3FC).copy(alpha = a) else Color(0xFFFEF08A).copy(alpha = a),
+                color = if (m % 2 == 0) themeAccent.copy(alpha = a) else themeMote.copy(alpha = a),
                 radius = (if (m % 3 == 0) 2.2f else 1.4f) * ps,
                 center = Offset(mx, my),
             )
@@ -897,10 +669,11 @@ fun ArenaCanvas(
             drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx, my + cr - tick * 0.45f), Offset(mx, my + cr + tick), 1.2f * ps, StrokeCap.Round)
         }
 
-        // Elite Champion Nameplates (aligned above crown & HP bar with pill backdrop)
+        // Elite Champion Nameplates (viewport-culled, follows wall-climbing elevation)
         val eliteFontSp = with(density) { (u * 0.31f).toSp() }
         for (e in engine.enemies) {
             if (e.dead || !e.isElite || e.isBoss) continue
+            if (e.x !in viewMinX..viewMaxX || e.z !in viewMinZ..viewMaxZ) continue
             val trait = e.eliteTrait ?: continue
             val r = e.def.radius * u * 1.24f
             val atkWave = sin(e.attackAnim * PI.toFloat())
@@ -908,7 +681,7 @@ fun ArenaCanvas(
             val lungeX = sin(e.facing) * atkWave * r * 0.45f
             val lungeY = cos(e.facing) * atkWave * r * 0.28f
             val drawSx = sx(e.x) + lungeX
-            val drawSy = sy(e.z) + lungeY
+            val drawSy = sy(e.z) + lungeY - e.climbY * u * 0.94f
             val bodyY = drawSy - r * 0.58f - moveHop
             val bh = 5.8f * ps
             val hpBarTop = bodyY - r * 1.48f - bh - 4f * ps
@@ -939,31 +712,31 @@ fun ArenaCanvas(
             )
         }
 
-        // Floating Damage & Ability Callouts (toned down, crisp dark shadow, cached TextMeasurer layout)
+        // Floating Damage & Ability Callouts (constant-color TextStyle so TextMeasurer caches hits across frames!)
         val texts = engine.texts
         val startIdx = (texts.size - 42).coerceAtLeast(0)
-        val textShadowColor = Color(0xFF060A1B)
+        val textShadow = Shadow(
+            color = Color(0xFF060A1B).copy(alpha = 0.88f),
+            offset = Offset(1.1f * ps, 1.5f * ps),
+            blurRadius = 2.0f * ps,
+        )
         for (i in startIdx until texts.size) {
             val ft = texts[i]
+            if (ft.x !in viewMinX..viewMaxX || ft.z !in viewMinZ..viewMaxZ) continue
             val ratio = (ft.life / ft.maxLife).coerceIn(0f, 1f)
             if (ratio <= 0.02f) continue
             val alpha = (ratio * 1.15f).coerceIn(0f, 1f)
             val popScale = if (ratio > 0.84f) 1f + (ratio - 0.84f) * 1.15f else 1f
             val basePx = (ft.sizePx * ps * 0.72f).coerceIn(u * 0.30f, u * 0.64f)
             val quantizedSp = (with(density) { basePx.toSp().value } * 2f).roundToInt() * 0.5f
-            val c = Color(ft.colorHex).copy(alpha = alpha)
             val layout = textMeasurer.measure(
                 text = ft.text,
                 style = TextStyle(
-                    color = c,
+                    color = Color(ft.colorHex),
                     fontSize = quantizedSp.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.SansSerif,
-                    shadow = Shadow(
-                        color = textShadowColor.copy(alpha = alpha * 0.90f),
-                        offset = Offset(1.1f * ps, 1.5f * ps),
-                        blurRadius = 2.0f * ps,
-                    ),
+                    shadow = textShadow,
                 ),
             )
             val txPos = sx(ft.x)
@@ -974,11 +747,119 @@ fun ArenaCanvas(
             )
             if (popScale > 1.01f) {
                 withTransform({ scale(popScale, popScale, pivot = Offset(txPos, tyPos)) }) {
-                    drawText(textLayoutResult = layout, topLeft = topLeft)
+                    drawText(textLayoutResult = layout, topLeft = topLeft, alpha = alpha)
                 }
             } else {
-                drawText(textLayoutResult = layout, topLeft = topLeft)
+                drawText(textLayoutResult = layout, topLeft = topLeft, alpha = alpha)
             }
+        }
+
+        // World-space floating pill above the Center Spawn Portal + Off-screen Compass Arrow
+        val navFontSp = with(density) { (u * 0.31f).toSp() }
+        val enemiesAlive = engine.enemies.count { !it.dead } + engine.wavePendingSpawns
+
+        fun drawWorldPill(wx: Float, wz: Float, liftU: Float, label: String, accent: Color) {
+            val px = sx(wx)
+            val py = sy(wz) - liftU * u
+            if (px < -100f || px > size.width + 100f || py < -60f || py > size.height + 60f) return
+            val layout = textMeasurer.measure(
+                text = label,
+                style = TextStyle(
+                    color = accent,
+                    fontSize = navFontSp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.SansSerif,
+                ),
+            )
+            val padX = u * 0.42f
+            val pillW = layout.size.width + padX * 2f
+            val pillH = layout.size.height + u * 0.24f
+            drawRoundRect(
+                color = SoftInk.copy(alpha = 0.86f),
+                topLeft = Offset(px - pillW * 0.5f, py - pillH * 0.5f),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(pillH * 0.5f),
+            )
+            drawRoundRect(
+                color = accent.copy(alpha = 0.85f),
+                topLeft = Offset(px - pillW * 0.5f, py - pillH * 0.5f),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(pillH * 0.5f),
+                style = Stroke(1.3f * ps),
+            )
+            drawText(
+                textLayoutResult = layout,
+                topLeft = Offset(px - layout.size.width * 0.5f, py - layout.size.height * 0.5f),
+            )
+        }
+
+        // Center Spawn Portal floating sign
+        val portalActive = engine.centerPortal.open && !portalLocked
+        val onBossFinalWave = bossLocked && engine.stageWave == PlaygroundWorld.WAVES_PER_STAGE
+        val portalLabel = when {
+            onBossFinalWave -> "PORTAL • DEFEAT BOSS"
+            portalActive -> "PORTAL → FLOOR ${engine.wave + 1}"
+            else -> "WAVE ${engine.stageWave}/${PlaygroundWorld.WAVES_PER_STAGE} • $enemiesAlive LEFT"
+        }
+        val portalCol = when {
+            onBossFinalWave -> Color(0xFFFF4D6D)
+            portalActive -> Color(0xFF2CE8F5)
+            else -> themeAccent.blendToward(Color.White, 0.25f)
+        }
+        drawWorldPill(0f, 0f, 2.95f, portalLabel, portalCol)
+
+        // Off-screen directional waypoint arrow so the player can always locate the open Center Portal
+        fun drawOffscreenWaypoint(wx: Float, wz: Float, tag: String, col: Color) {
+            val tx = sx(wx)
+            val ty = sy(wz)
+            val edgeMargin = 48.dp.toPx()
+            if (tx in edgeMargin..(size.width - edgeMargin) && ty in edgeMargin..(size.height - edgeMargin)) return
+            val dx = tx - halfW
+            val dy = ty - halfH
+            val maxHalfX = (halfW - edgeMargin).coerceAtLeast(24f)
+            val maxHalfY = (halfH - edgeMargin - 28.dp.toPx()).coerceAtLeast(24f)
+            val scaleX = if (abs(dx) > 0.001f) maxHalfX / abs(dx) else Float.MAX_VALUE
+            val scaleY = if (abs(dy) > 0.001f) maxHalfY / abs(dy) else Float.MAX_VALUE
+            val t = scaleX.coerceAtMost(scaleY).coerceAtMost(1f)
+            val ax = (halfW + dx * t).coerceIn(edgeMargin, size.width - edgeMargin)
+            val ay = (halfH + dy * t).coerceIn(edgeMargin + 36.dp.toPx(), size.height - edgeMargin - 20.dp.toPx())
+            val angleRad = atan2(dy, dx)
+            val angleDeg = (angleRad * 180.0 / PI).toFloat()
+
+            val badgeR = 13.dp.toPx()
+            drawCircle(SoftInk.copy(alpha = 0.88f), radius = badgeR, center = Offset(ax, ay))
+            drawCircle(col.copy(alpha = 0.90f), radius = badgeR, center = Offset(ax, ay), style = Stroke(2.dp.toPx()))
+            withTransform({ rotate(angleDeg, Offset(ax, ay)) }) {
+                arrowPath.reset()
+                arrowPath.moveTo(ax + badgeR * 0.56f, ay)
+                arrowPath.lineTo(ax - badgeR * 0.34f, ay - badgeR * 0.44f)
+                arrowPath.lineTo(ax - badgeR * 0.14f, ay)
+                arrowPath.lineTo(ax - badgeR * 0.34f, ay + badgeR * 0.44f)
+                arrowPath.close()
+                drawPath(arrowPath, col)
+            }
+            val lblLayout = textMeasurer.measure(
+                text = tag,
+                style = TextStyle(
+                    color = col,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.SansSerif,
+                ),
+            )
+            val lx = (ax - lblLayout.size.width * 0.5f).coerceIn(8f, (size.width - lblLayout.size.width - 8f).coerceAtLeast(8f))
+            val ly = (ay + badgeR + 2.dp.toPx()).coerceAtMost(size.height - lblLayout.size.height - 6f)
+            drawRoundRect(
+                SoftInk.copy(alpha = 0.84f),
+                Offset(lx - 4.dp.toPx(), ly - 1.dp.toPx()),
+                Size(lblLayout.size.width + 8.dp.toPx(), lblLayout.size.height + 2.dp.toPx()),
+                CornerRadius(6.dp.toPx()),
+            )
+            drawText(lblLayout, topLeft = Offset(lx, ly))
+        }
+
+        if (portalActive) {
+            drawOffscreenWaypoint(0f, 0f, "PORTAL", Color(0xFF2CE8F5))
         }
     }
 }
@@ -989,15 +870,24 @@ fun PlaygroundMinimap(
     frameTick: Long,
     modifier: Modifier = Modifier,
 ) {
+    PlaygroundMinimap(
+        engine = engine,
+        frameTickProvider = { frameTick },
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun PlaygroundMinimap(
+    engine: GameEngine,
+    frameTickProvider: () -> Long,
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier = modifier) {
-        @Suppress("UNUSED_EXPRESSION") frameTick
+        @Suppress("UNUSED_EXPRESSION") frameTickProvider()
         val mapSize = size.minDimension
         val ms = (mapSize / 88f).coerceIn(0.85f, 3.0f)
-        val unlockedHalf = PlaygroundWorld.currentArenaHalf(engine.wave)
-        val tier = PlaygroundWorld.expansionTier(engine.wave)
-        val unlockedRings = PlaygroundWorld.unlockedRingCount(engine.wave)
-        val nextGate = PlaygroundWorld.nextGateWave(engine.wave)
-        val viewHalf = if (nextGate != null && tier >= 1) (unlockedHalf + (unlockedHalf * 0.08f).coerceAtLeast(18f)) else unlockedHalf
+        val viewHalf = PlaygroundWorld.currentArenaHalf()
         val worldSpan = viewHalf * 2f
         val s = mapSize / worldSpan
         val cr = CornerRadius(8f * ms)
@@ -1007,63 +897,13 @@ fun PlaygroundMinimap(
 
         drawRoundRect(Color(0xFF0E1328).copy(alpha = 0.88f), Offset.Zero, Size(mapSize, mapSize), cr)
 
-        if (unlockedRings in 1..3) {
-            val maxB = unlockedRings + 1
-            for (bx in -maxB..maxB) {
-                for (bz in -maxB..maxB) {
-                    val r = PlaygroundWorld.ringOfBand(bx, bz)
-                    if (r !in 1..unlockedRings) continue
-                    val b = PlaygroundWorld.frontierBiomePad(bx, bz) ?: continue
-                    drawRect(Color(b.floorHex).blendToward(DeepTwilight, 0.2f).copy(alpha = 0.78f), Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)), Size((b.w * s).coerceAtLeast(1f), (b.d * s).coerceAtLeast(1f)))
-                    drawRect(Color(b.borderHex).copy(alpha = 0.30f), Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)), Size((b.w * s).coerceAtLeast(1f), (b.d * s).coerceAtLeast(1f)), style = Stroke(0.6f * ms))
-                }
-            }
-        } else if (unlockedRings > 3) {
-            val bandStep = (unlockedRings / 10).coerceAtLeast(1)
-            var r = unlockedRings
-            while (r >= 1) {
-                val rh = PlaygroundWorld.BASE_HALF + r * PlaygroundWorld.RING_STEP
-                val rc = Color(PlaygroundWorld.frontierRingColor(r))
-                drawRect(rc.copy(alpha = 0.14f), Offset(mapX(-rh), mapY(-rh)), Size(rh * 2f * s, rh * 2f * s))
-                drawRect(rc.copy(alpha = 0.42f), Offset(mapX(-rh), mapY(-rh)), Size(rh * 2f * s, rh * 2f * s), style = Stroke(0.8f * ms))
-                r -= bandStep
-            }
-        }
-
         for (b in PlaygroundWorld.biomePads) {
-            val unlocked = PlaygroundWorld.isBiomeUnlocked(b, engine.wave)
-            drawRect(Color(b.floorHex).blendToward(DeepTwilight, 0.2f).copy(alpha = if (unlocked) 0.90f else 0.34f), Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)), Size((b.w * s).coerceAtLeast(1f), (b.d * s).coerceAtLeast(1f)))
-            drawRect(Color(b.borderHex).copy(alpha = if (unlocked) 0.42f else 0.20f), Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)), Size((b.w * s).coerceAtLeast(1f), (b.d * s).coerceAtLeast(1f)), style = Stroke(0.7f * ms))
-            if (!unlocked) {
-                drawCircle(Color(0xFFFDE047).copy(alpha = 0.80f), radius = 1.6f * ms, center = Offset(mapX(b.x), mapY(b.z)))
-            }
+            drawRect(Color(b.floorHex).blendToward(DeepTwilight, 0.2f).copy(alpha = 0.90f), Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)), Size((b.w * s).coerceAtLeast(1f), (b.d * s).coerceAtLeast(1f)))
+            drawRect(Color(b.borderHex).copy(alpha = 0.42f), Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)), Size((b.w * s).coerceAtLeast(1f), (b.d * s).coerceAtLeast(1f)), style = Stroke(0.7f * ms))
         }
 
         for (w in PlaygroundWorld.roomWalls) {
             drawRect(Color(0xFF94A3B8).copy(alpha = 0.78f), Offset(mapX(w.x - w.w / 2f), mapY(w.z - w.d / 2f)), Size((w.w * s).coerceAtLeast(0.8f * ms), (w.d * s).coerceAtLeast(0.8f * ms)))
-        }
-        for (g in PlaygroundWorld.sealedBarriers) {
-            if (engine.wave < g.unlockWave) {
-                for (seg in openGapSegments(g)) {
-                    drawRect(Color(seg.colorHex).copy(alpha = 0.88f), Offset(mapX(seg.x - seg.w / 2f), mapY(seg.z - seg.d / 2f)), Size((seg.w * s).coerceAtLeast(1.1f * ms), (seg.d * s).coerceAtLeast(1.1f * ms)))
-                }
-            }
-        }
-        if (nextGate != null && tier >= 1) {
-            val gCol = Color(PlaygroundWorld.gateColorForTier(tier))
-            drawRect(gCol.copy(alpha = 0.86f), Offset(mapX(-unlockedHalf), mapY(-unlockedHalf)), Size(unlockedHalf * 2f * s, unlockedHalf * 2f * s), style = Stroke(1.4f * ms))
-        }
-        for (dg in engine.droppingGates) {
-            val g = dg.wall
-            val p = (1f - (dg.life / dg.maxLife)).coerceIn(0f, 1f)
-            val fade = 1f - p
-            val pulse = 0.55f + 0.45f * sin(p * 28f)
-            val flash = if (pulse > 0.72f) Color.White else Color(g.colorHex)
-            drawRect(flash.copy(alpha = 0.92f * fade), Offset(mapX(g.x - g.w / 2f) - p * 2.2f * ms, mapY(g.z - g.d / 2f) - p * 2.2f * ms), Size((g.w * s).coerceAtLeast(1.6f * ms) + p * 4.4f * ms, (g.d * s).coerceAtLeast(1.6f * ms) + p * 4.4f * ms))
-        }
-
-        for (cf in PlaygroundWorld.campfires) {
-            if (engine.wave >= cf.unlockWave) drawCircle(Color(0xFF4ADE80), radius = 1.6f * ms, center = Offset(mapX(cf.x), mapY(cf.z)))
         }
         for (tp in PlaygroundWorld.teleporters) {
             drawCircle(Color(tp.colorHex), radius = 1.6f * ms, center = Offset(mapX(tp.fromX), mapY(tp.fromZ)))
@@ -1092,12 +932,31 @@ fun PlaygroundMinimap(
             }
         }
 
+        val themeAccent = Color(engine.currentFloorTheme.accentHex)
+
+        // Center Spawn Portal indicator on minimap (pulsing cyan when open!)
+        val portalMx = mapX(0f)
+        val portalMy = mapY(0f)
+        val portalOpen = engine.centerPortal.open && !engine.isPortalLocked()
+        val portalPulse = 0.85f + 0.15f * sin(engine.worldTime * 5f)
+        drawCircle(
+            color = (if (portalOpen) Color(0xFF2CE8F5) else themeAccent).copy(alpha = if (portalOpen) 0.45f else 0.25f),
+            radius = (if (portalOpen) 4.2f else 2.6f) * ms * portalPulse,
+            center = Offset(portalMx, portalMy),
+        )
+        drawCircle(
+            color = if (portalOpen) Color(0xFF2CE8F5) else themeAccent,
+            radius = (if (portalOpen) 2.2f else 1.5f) * ms,
+            center = Offset(portalMx, portalMy),
+            style = Stroke(1.1f * ms),
+        )
+
         val px = mapX(engine.playerX)
         val py = mapY(engine.playerZ)
         drawCircle(Color(0xFF38BDF8).copy(alpha = 0.34f), radius = 3.8f * ms, center = Offset(px, py))
         drawCircle(Color(0xFF38BDF8), radius = 2.1f * ms, center = Offset(px, py))
         drawCircle(Color.White, radius = 0.95f * ms, center = Offset(px, py))
 
-        drawRoundRect(Color(0xFF7DD3FC).copy(alpha = 0.56f), Offset.Zero, Size(mapSize, mapSize), cr, style = Stroke(1.3f * ms))
+        drawRoundRect(themeAccent.copy(alpha = 0.65f), Offset.Zero, Size(mapSize, mapSize), cr, style = Stroke(1.4f * ms))
     }
 }

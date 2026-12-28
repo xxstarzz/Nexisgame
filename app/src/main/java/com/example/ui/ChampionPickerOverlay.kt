@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.GameCatalog
 import com.example.game.HeroType
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldDark
@@ -55,12 +56,14 @@ import com.example.ui.theme.NexiCyanDark
 import com.example.ui.theme.NightPlum
 import com.example.ui.theme.SurfacePlum
 import com.example.ui.theme.SurfacePlumElevated
+import kotlin.math.roundToInt
 
 @Composable
 fun ChampionPickerOverlay(
     ownedHeroes: List<HeroType>,
     selectedHero: HeroType,
     totalHeroes: Int,
+    heroLevels: Map<String, Int> = emptyMap(),
     onSelectHero: (HeroType) -> Unit,
     onConfirmPlay: () -> Unit,
     onOpenShop: () -> Unit,
@@ -68,7 +71,7 @@ fun ChampionPickerOverlay(
 ) {
     BackHandler(onBack = onDismiss)
 
-    val activeHero = if (selectedHero in ownedHeroes) selectedHero else ownedHeroes.firstOrNull() ?: HeroType.SPUD
+    val activeHero = if (selectedHero in ownedHeroes) selectedHero else ownedHeroes.firstOrNull() ?: HeroType.NEXI
 
     Box(
         modifier = Modifier
@@ -135,6 +138,8 @@ fun ChampionPickerOverlay(
             ) {
                 items(ownedHeroes, key = { it.name }) { hero ->
                     val isSelected = hero == activeHero
+                    val upgLvl = heroLevels[hero.name] ?: 0
+                    val upgStats = GameCatalog.heroUpgradedStats(hero, upgLvl)
                     val border = if (isSelected) Color(hero.accentColor) else InkDark
                     Row(
                         modifier = Modifier
@@ -162,12 +167,19 @@ fun ChampionPickerOverlay(
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 )
                                 RarityPill(hero.title, Color(hero.accentColor))
+                                if (upgLvl > 0) {
+                                    RarityPill("+$upgLvl", LimeXp)
+                                }
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = hero.perkSummary,
-                                color = CreamMuted,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
+                                text = if (upgLvl > 0) {
+                                    "HP ${upgStats.maxHp.roundToInt()} • ${GameCatalog.heroUpgradeSummary(upgLvl)}"
+                                } else {
+                                    hero.perkSummary
+                                },
+                                color = if (upgLvl > 0) LimeXp.copy(alpha = 0.9f) else CreamMuted,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -210,36 +222,38 @@ fun ChampionPickerOverlay(
                     }
                 }
 
-                if (ownedHeroes.size < totalHeroes) {
-                    item(key = "shop_hint") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(NightPlum.copy(alpha = 0.55f))
-                                .border(1.5.dp, NexiCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Want more champions? Unlock them in the Shop!",
-                                color = CreamMuted,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            ComicButton(
-                                text = "SHOP",
-                                onClick = onOpenShop,
-                                icon = Icons.Rounded.Storefront,
-                                containerColor = NexiCyan,
-                                shadowColor = NexiCyanDark,
-                                height = 48.dp,
-                                tag = "picker_go_to_shop",
-                                modifier = Modifier.width(106.dp),
-                            )
-                        }
+                item(key = "shop_hint") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NightPlum.copy(alpha = 0.55f))
+                            .border(1.5.dp, NexiCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (ownedHeroes.size < totalHeroes) {
+                                "Open Loot Boxes in the Shop to unlock random champions & weapons!"
+                            } else {
+                                "Open Loot Boxes to boost your champions' base stats!"
+                            },
+                            color = CreamMuted,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        ComicButton(
+                            text = "LOOT",
+                            onClick = onOpenShop,
+                            icon = Icons.Rounded.Storefront,
+                            containerColor = NexiCyan,
+                            shadowColor = NexiCyanDark,
+                            height = 48.dp,
+                            tag = "picker_go_to_shop",
+                            modifier = Modifier.width(106.dp),
+                        )
                     }
                 }
             }

@@ -28,6 +28,7 @@ data class PlayerRecords(
     val unlockedHeroes: Set<String> = DEFAULT_HEROES,
     val unlockedWeapons: Set<String> = DEFAULT_WEAPONS,
     val unlockedRelics: Set<String> = DEFAULT_RELICS,
+    val heroLevels: Map<String, Int> = emptyMap(),
     val soundEnabled: Boolean = true,
     val musicEnabled: Boolean = true,
     val difficultyId: String = "normal",
@@ -37,8 +38,10 @@ data class PlayerRecords(
     val joystickFixed: Boolean = false,
     val autoAim: Boolean = true,
 ) {
+    fun heroUpgradeLevel(heroId: String): Int = heroLevels[heroId] ?: 0
+
     companion object {
-        val DEFAULT_HEROES = setOf("SPUD")
+        val DEFAULT_HEROES = setOf("NEXI")
         val DEFAULT_WEAPONS = setOf("BAT")
         val DEFAULT_RELICS = setOf("thorns", "idol", "clover")
     }
@@ -59,6 +62,7 @@ class GamePrefsRepository(private val context: Context) {
         val UNLOCKED_HEROES = stringSetPreferencesKey("unlocked_heroes")
         val UNLOCKED_WEAPONS = stringSetPreferencesKey("unlocked_weapons")
         val UNLOCKED_RELICS = stringSetPreferencesKey("unlocked_relics")
+        val HERO_LEVELS = stringSetPreferencesKey("hero_levels")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val MUSIC_ENABLED = booleanPreferencesKey("music_enabled")
         val DIFFICULTY = stringPreferencesKey("difficulty")
@@ -84,6 +88,7 @@ class GamePrefsRepository(private val context: Context) {
             unlockedHeroes = (prefs[Keys.UNLOCKED_HEROES] ?: emptySet()) + PlayerRecords.DEFAULT_HEROES,
             unlockedWeapons = (prefs[Keys.UNLOCKED_WEAPONS] ?: emptySet()) + PlayerRecords.DEFAULT_WEAPONS,
             unlockedRelics = (prefs[Keys.UNLOCKED_RELICS] ?: emptySet()) + PlayerRecords.DEFAULT_RELICS,
+            heroLevels = decodeHeroLevels(prefs[Keys.HERO_LEVELS] ?: emptySet()),
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             musicEnabled = prefs[Keys.MUSIC_ENABLED] ?: true,
             difficultyId = prefs[Keys.DIFFICULTY] ?: "normal",
@@ -168,6 +173,65 @@ class GamePrefsRepository(private val context: Context) {
 
     suspend fun unlockRelic(id: String, cost: Int): Boolean =
         unlockItem(Keys.UNLOCKED_RELICS, PlayerRecords.DEFAULT_RELICS, id, cost)
+
+    suspend fun openLootBox(
+        cost: Int,
+        unlockHeroId: String? = null,
+        unlockWeaponId: String? = null,
+        upgradeHeroId: String? = null,
+        maxStatLevel: Int = 10,
+    ): Boolean {
+        var succeeded = false
+        context.spudDataStore.edit { prefs ->
+            val silver = prefs[Keys.SILVER] ?: 0
+            if (silver < cost) return@edit
+            when {
+                unlockHeroId != null -> {
+                    val current = (prefs[Keys.UNLOCKED_HEROES] ?: emptySet()) + PlayerRecords.DEFAULT_HEROES
+                    if (unlockHeroId !in current) {
+                        prefs[Keys.SILVER] = silver - cost
+                        prefs[Keys.UNLOCKED_HEROES] = current + unlockHeroId
+                        succeeded = true
+                    }
+                }
+                unlockWeaponId != null -> {
+                    val current = (prefs[Keys.UNLOCKED_WEAPONS] ?: emptySet()) + PlayerRecords.DEFAULT_WEAPONS
+                    if (unlockWeaponId !in current) {
+                        prefs[Keys.SILVER] = silver - cost
+                        prefs[Keys.UNLOCKED_WEAPONS] = current + unlockWeaponId
+                        succeeded = true
+                    }
+                }
+                upgradeHeroId != null -> {
+                    val currentLevels = decodeHeroLevels(prefs[Keys.HERO_LEVELS] ?: emptySet()).toMutableMap()
+                    val lvl = currentLevels[upgradeHeroId] ?: 0
+                    if (lvl < maxStatLevel) {
+                        currentLevels[upgradeHeroId] = lvl + 1
+                        prefs[Keys.SILVER] = silver - cost
+                        prefs[Keys.HERO_LEVELS] = encodeHeroLevels(currentLevels)
+                        succeeded = true
+                    }
+                }
+            }
+        }
+        return succeeded
+    }
+
+    private fun decodeHeroLevels(entries: Set<String>): Map<String, Int> {
+        if (entries.isEmpty()) return emptyMap()
+        val result = HashMap<String, Int>(entries.size)
+        for (raw in entries) {
+            val sep = raw.indexOf(':')
+            if (sep <= 0 || sep >= raw.lastIndex) continue
+            val id = raw.substring(0, sep)
+            val lvl = raw.substring(sep + 1).toIntOrNull() ?: continue
+            if (lvl > 0) result[id] = lvl
+        }
+        return result
+    }
+
+    private fun encodeHeroLevels(levels: Map<String, Int>): Set<String> =
+        levels.entries.filter { it.value > 0 }.map { "${it.key}:${it.value}" }.toSet()
 
     suspend fun setSoundEnabled(enabled: Boolean) {
         context.spudDataStore.edit { it[Keys.SOUND_ENABLED] = enabled }

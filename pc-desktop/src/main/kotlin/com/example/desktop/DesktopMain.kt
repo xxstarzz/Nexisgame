@@ -25,9 +25,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
@@ -37,16 +34,26 @@ import androidx.compose.ui.window.rememberWindowState
 import com.example.audio.DesktopPcmAudioSinkFactory
 import com.example.audio.SoundEngine
 import com.example.data.DesktopRecordsStore
+import com.example.data.PlayerRecords
 import com.example.game.ArenaCanvas
 import com.example.game.Difficulty
 import com.example.game.GameCatalog
 import com.example.game.GameEngine
 import com.example.game.GameScreen
+import com.example.game.HeroType
+import com.example.game.LootBoxReward
 import com.example.game.PlaygroundMinimap
+import com.example.game.RelicDef
+import com.example.game.WeaponType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.random.Random
 import com.example.ui.DraftOverlay
 import com.example.ui.EndRunOverlay
 import com.example.ui.GameHud
 import com.example.ui.PauseOverlay
+import com.example.ui.SettingsDialog
 import com.example.ui.ShopScreen
 import com.example.ui.TitleScreen
 import com.example.ui.theme.AmberGold
@@ -58,8 +65,6 @@ import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import kotlin.math.hypot
 
-private const val ARENA_Z_SCALE = 0.72f
-
 /**
  * Shared desktop runtime container holding audio, records persistence, and the game engine.
  */
@@ -67,6 +72,10 @@ class DesktopGameController {
     val recordsStore = DesktopRecordsStore()
     val audioFactory = DesktopPcmAudioSinkFactory()
     val soundEngine = SoundEngine(sinkFactory = audioFactory)
+    private val lootRng = Random(System.currentTimeMillis())
+
+    private val _pendingLootReward = MutableStateFlow<LootBoxReward?>(null)
+    val pendingLootReward: StateFlow<LootBoxReward?> = _pendingLootReward.asStateFlow()
 
     val engine: GameEngine = GameEngine(
         soundEngine = soundEngine,
@@ -122,6 +131,112 @@ class DesktopGameController {
         }
     }
 
+    fun currentLootBoxCost(rec: PlayerRecords = recordsStore.records.value): Int {
+        val allHeroesUnlocked = HeroType.entries.all { it.name in rec.unlockedHeroes }
+        return if (allHeroesUnlocked) GameCatalog.UPGRADE_LOOT_BOX_COST else GameCatalog.LOOT_BOX_COST
+    }
+
+    fun openLootBox() {
+        val rec = recordsStore.records.value
+        val lockedHeroes = HeroType.entries.filter { it.name !in rec.unlockedHeroes }
+        val lockedWeapons = WeaponType.entries.filter { it.name !in rec.unlockedWeapons }
+        val upgradeableHeroes = HeroType.entries.filter {
+            it.name in rec.unlockedHeroes && rec.heroUpgradeLevel(it.name) < GameCatalog.MAX_HERO_STAT_LEVEL
+        }
+
+        val cost = currentLootBoxCost(rec)
+        if (rec.silver < cost) return
+
+        val reward: LootBoxReward = when {
+            lockedHeroes.isNotEmpty() -> {
+                val rollHero = lockedWeapons.isEmpty() || lootRng.nextFloat() < 0.55f
+                if (rollHero) LootBoxReward.HeroUnlock(lockedHeroes.random(lootRng))
+                else LootBoxReward.WeaponUnlock(lockedWeapons.random(lootRng))
+            }
+            upgradeableHeroes.isNotEmpty() -> {
+                val rollWeapon = lockedWeapons.isNotEmpty() && lootRng.nextFloat() < 0.25f
+                if (rollWeapon) {
+                    LootBoxReward.WeaponUnlock(lockedWeapons.random(lootRng))
+                } else {
+                    val chosen = upgradeableHeroes.random(lootRng)
+                    val newLvl = rec.heroUpgradeLevel(chosen.name) + 1
+                    LootBoxReward.HeroUpgrade(
+                        hero = chosen,
+                        newLevel = newLvl,
+                        hpBonusPct = GameCatalog.HERO_UPGRADE_HP_PCT,
+                        dmgBonusPct = GameCatalog.HERO_UPGRADE_DMG_PCT,
+                        spdBonusPct = GameCatalog.HERO_UPGRADE_SPD_PCT,
+                        atkSpdBonusPct = GameCatalog.HERO_UPGRADE_ATK_PCT,
+                    )
+                }
+            }
+            lockedWeapons.isNotEmpty() -> LootBoxReward.WeaponUnlock(lockedWeapons.random(lootRng))
+            else -> return
+        }
+
+        val ok = when (reward) {
+            is LootBoxReward.HeroUnlock -> recordsStore.openLootBox(cost = cost, unlockHeroId = reward.hero.name)
+            is LootBoxReward.WeaponUnlock -> recordsStore.openLootBox(cost = cost, unlockWeaponId = reward.weapon.name)
+            is LootBoxReward.HeroUpgrade -> recordsStore.openLootBox(
+                cost = cost,
+                upgradeHeroId = reward.hero.name,
+                maxStatLevel = GameCatalog.MAX_HERO_STAT_LEVEL,
+            )
+        }
+        if (ok) {
+            soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
+            _pendingLootReward.value = reward
+        }
+    }
+
+    fun clearLootReward() {
+        _pendingLootReward.value = null
+    }
+
+    fun equipHeroFromLoot(hero: HeroType) {
+        engine.selectHero(hero)
+        _pendingLootReward.value = null
+    }
+
+    fun unlockRelic(relic: RelicDef) {
+        val rec = recordsStore.records.value
+        if (relic.id in rec.unlockedRelics || rec.silver < relic.unlockCost) return
+        if (recordsStore.unlockRelic(relic.id, relic.unlockCost)) {
+            soundEngine.play(SoundEngine.Sfx.BUY, 0.68f)
+            engine.showToast("UNLOCKED ${relic.name.uppercase()}!")
+        }
+    }
+
+    fun setControlMode(mode: String) {
+        engine.controlMode = mode
+        engine.pushHudSnapshot()
+        recordsStore.setControlMode(mode)
+    }
+
+    fun setScreenShakeEnabled(enabled: Boolean) {
+        engine.screenShakeEnabled = enabled
+        engine.pushHudSnapshot()
+        recordsStore.setScreenShakeEnabled(enabled)
+    }
+
+    fun setShowKeyHints(enabled: Boolean) {
+        engine.showKeyHints = enabled
+        engine.pushHudSnapshot()
+        recordsStore.setShowKeyHints(enabled)
+    }
+
+    fun setJoystickFixed(fixed: Boolean) {
+        engine.joystickFixed = fixed
+        engine.pushHudSnapshot()
+        recordsStore.setJoystickFixed(fixed)
+    }
+
+    fun setAutoAim(enabled: Boolean) {
+        engine.autoAim = enabled
+        engine.pushHudSnapshot()
+        recordsStore.setAutoAim(enabled)
+    }
+
     fun release() {
         soundEngine.release()
     }
@@ -136,7 +251,6 @@ fun main(args: Array<String>) {
         val controller = remember { DesktopGameController() }
         val displayFont = remember { DesktopResources.loadDisplayFont() }
         val bodyFont = remember { DesktopResources.loadBodyFont() }
-        val bannerPainter = remember { DesktopResources.loadPainter("images/img_nexi_banner.jpg") }
         val windowIcon = remember { DesktopResources.loadPainter("images/ic_nexi_fg.jpg") }
 
         val windowState = rememberWindowState(
@@ -162,15 +276,16 @@ fun main(args: Array<String>) {
                 mx /= len
                 mz /= len
             }
-            controller.engine.setMoveInput(mx, mz)
+            controller.engine.moveInputX = mx
+            controller.engine.moveInputZ = mz
         }
 
         fun clearAllInputs() {
             pressedMoveKeys.clear()
             heldActionKeys.clear()
             mouseAimPos = null
-            controller.engine.setMoveInput(0f, 0f)
-            controller.engine.clearAimOverride()
+            controller.engine.moveInputX = 0f
+            controller.engine.moveInputZ = 0f
         }
 
         fun toggleFullscreen() {
@@ -236,15 +351,18 @@ fun main(args: Array<String>) {
                         false
                     }
                 }
-                Key.Escape, Key.P -> {
-                    if (hud.screen == GameScreen.PLAYING || hud.screen == GameScreen.PAUSED) {
-                        controller.engine.togglePause()
+                Key.Escape, Key.P -> when (hud.screen) {
+                    GameScreen.PLAYING -> {
+                        controller.engine.pauseGame()
                         true
-                    } else {
-                        false
                     }
+                    GameScreen.PAUSED -> {
+                        controller.engine.resumeGame()
+                        true
+                    }
+                    else -> false
                 }
-                Key.Spacebar, Key.ShiftLeft -> {
+                Key.Spacebar, Key.ShiftLeft, Key.ShiftRight -> {
                     if (hud.screen == GameScreen.PLAYING) {
                         controller.engine.triggerDash()
                         true
@@ -252,9 +370,9 @@ fun main(args: Array<String>) {
                         false
                     }
                 }
-                Key.E, Key.Q -> {
+                Key.E, Key.Q, Key.F -> {
                     if (hud.screen == GameScreen.PLAYING) {
-                        controller.engine.triggerAbility()
+                        controller.engine.triggerSlam()
                         true
                     } else {
                         false
@@ -262,7 +380,7 @@ fun main(args: Array<String>) {
                 }
                 Key.One, Key.NumPad1 -> {
                     if (hud.screen == GameScreen.LEVEL_UP || hud.screen == GameScreen.SHRINE_BLESSING) {
-                        controller.engine.chooseDraftCard(0)
+                        hud.draftChoices.getOrNull(0)?.let { controller.engine.selectDraftCard(it) }
                         true
                     } else {
                         false
@@ -270,7 +388,7 @@ fun main(args: Array<String>) {
                 }
                 Key.Two, Key.NumPad2 -> {
                     if (hud.screen == GameScreen.LEVEL_UP || hud.screen == GameScreen.SHRINE_BLESSING) {
-                        controller.engine.chooseDraftCard(1)
+                        hud.draftChoices.getOrNull(1)?.let { controller.engine.selectDraftCard(it) }
                         true
                     } else {
                         false
@@ -278,17 +396,13 @@ fun main(args: Array<String>) {
                 }
                 Key.Three, Key.NumPad3 -> {
                     if (hud.screen == GameScreen.LEVEL_UP || hud.screen == GameScreen.SHRINE_BLESSING) {
-                        controller.engine.chooseDraftCard(2)
+                        hud.draftChoices.getOrNull(2)?.let { controller.engine.selectDraftCard(it) }
                         true
                     } else {
                         false
                     }
                 }
                 Key.R -> when (hud.screen) {
-                    GameScreen.LEVEL_UP, GameScreen.SHRINE_BLESSING -> {
-                        controller.engine.rerollDraft()
-                        true
-                    }
                     GameScreen.SHOP -> {
                         controller.engine.rerollShop()
                         true
@@ -301,7 +415,7 @@ fun main(args: Array<String>) {
                         true
                     }
                     GameScreen.SHOP -> {
-                        controller.engine.nextWaveFromShop()
+                        controller.engine.startNextWaveFromShop()
                         true
                     }
                     else -> false
@@ -353,15 +467,14 @@ fun main(args: Array<String>) {
             ) {
                 NexisDesktopContent(
                     controller = controller,
-                    bannerPainter = bannerPainter,
                     showMinimap = showMinimap,
                     mouseAimPos = mouseAimPos,
                     onMouseAimChanged = { mouseAimPos = it },
                     onClearMoveKeys = {
                         pressedMoveKeys.clear()
-                        controller.engine.setMoveInput(0f, 0f)
+                        controller.engine.moveInputX = 0f
+                        controller.engine.moveInputZ = 0f
                         mouseAimPos = null
-                        controller.engine.clearAimOverride()
                     },
                 )
             }
@@ -372,7 +485,6 @@ fun main(args: Array<String>) {
 @Composable
 fun NexisDesktopContent(
     controller: DesktopGameController,
-    bannerPainter: androidx.compose.ui.graphics.painter.Painter?,
     showMinimap: Boolean,
     mouseAimPos: Offset?,
     onMouseAimChanged: (Offset?) -> Unit,
@@ -381,10 +493,10 @@ fun NexisDesktopContent(
     val engine = controller.engine
     val hud by engine.hudState.collectAsState()
     val records by controller.recordsStore.records.collectAsState()
-    val density = LocalDensity.current
+    val pendingLootReward by controller.pendingLootReward.collectAsState()
 
-    var frameTick by remember { mutableLongStateOf(0L) }
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val frameTickState = remember { mutableLongStateOf(0L) }
+    var showPauseSettingsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(records) {
         engine.applyRecords(records)
@@ -397,7 +509,9 @@ fun NexisDesktopContent(
                 val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = now
                 engine.update(dt)
-                frameTick++
+                if (engine.screen == GameScreen.PLAYING) {
+                    frameTickState.longValue++
+                }
             }
         }
     }
@@ -405,24 +519,6 @@ fun NexisDesktopContent(
     LaunchedEffect(hud.screen) {
         if (hud.screen != GameScreen.PLAYING) {
             onClearMoveKeys()
-        }
-    }
-
-    fun updateAimFromPointer(pos: Offset) {
-        onMouseAimChanged(pos)
-        if (canvasSize.width <= 0 || canvasSize.height <= 0) return
-        val minDim = minOf(canvasSize.width, canvasSize.height).toFloat()
-        val u = (minDim / 24.5f).coerceIn(
-            with(density) { 10.dp.toPx() },
-            with(density) { 16.dp.toPx() },
-        )
-        val uz = u * ARENA_Z_SCALE
-        val hx = canvasSize.width * 0.5f + (engine.playerX - engine.camX) * u
-        val hy = canvasSize.height * 0.5f + (engine.playerZ - engine.camZ) * uz - engine.jumpY * u * 0.72f
-        val dx = (pos.x - hx) / u
-        val dz = (pos.y - hy) / uz
-        if (hypot(dx, dz) > 0.25f) {
-            engine.setAimDirection(dx, dz)
         }
     }
 
@@ -435,7 +531,6 @@ fun NexisDesktopContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .onSizeChanged { canvasSize = it }
                     .pointerInput(hud.screen) {
                         if (hud.screen != GameScreen.PLAYING) return@pointerInput
                         awaitPointerEventScope {
@@ -444,16 +539,15 @@ fun NexisDesktopContent(
                                 val pos = event.changes.firstOrNull()?.position
                                 when (event.type) {
                                     PointerEventType.Move, PointerEventType.Enter -> {
-                                        if (pos != null) updateAimFromPointer(pos)
+                                        if (pos != null) onMouseAimChanged(pos)
                                     }
                                     PointerEventType.Exit -> {
                                         onMouseAimChanged(null)
-                                        engine.clearAimOverride()
                                     }
                                     PointerEventType.Press -> {
                                         if (event.buttons.isSecondaryPressed) {
-                                            if (pos != null) updateAimFromPointer(pos)
-                                            engine.triggerAbility()
+                                            if (pos != null) onMouseAimChanged(pos)
+                                            engine.triggerSlam()
                                             event.changes.forEach { it.consume() }
                                         }
                                     }
@@ -465,7 +559,7 @@ fun NexisDesktopContent(
             ) {
                 ArenaCanvas(
                     engine = engine,
-                    frameTick = frameTick,
+                    frameTickProvider = { frameTickState.longValue },
                     mouseAimScreenPos = if (hud.screen == GameScreen.PLAYING) mouseAimPos else null,
                 )
             }
@@ -474,15 +568,17 @@ fun NexisDesktopContent(
                 hud = hud,
                 joyOrigin = null,
                 joyKnob = null,
-                minimapContent = { mod -> PlaygroundMinimap(engine = engine, frameTick = frameTick, modifier = mod) },
+                minimapContent = { mod ->
+                    if (showMinimap) {
+                        PlaygroundMinimap(engine = engine, frameTickProvider = { frameTickState.longValue }, modifier = mod)
+                    }
+                },
                 onPause = { engine.pauseGame() },
                 onToggleSound = { controller.toggleSound() },
                 onToggleMusic = { controller.toggleMusic() },
                 onNextTrack = { engine.skipMusicTrack() },
                 onDash = { engine.triggerDash() },
-                onSlam = { engine.triggerAbility() },
-                isDesktopMode = true,
-                showMinimap = showMinimap,
+                onSlam = { engine.triggerSlam() },
             )
         }
 
@@ -492,16 +588,25 @@ fun NexisDesktopContent(
                     selectedHero = hud.hero,
                     difficulty = hud.difficulty,
                     records = records,
+                    lootBoxCost = controller.currentLootBoxCost(records),
+                    pendingLootReward = pendingLootReward,
                     soundEnabled = hud.soundEnabled,
                     musicEnabled = hud.musicEnabled,
                     onSelectHero = { engine.selectHero(it) },
+                    onOpenLootBox = { controller.openLootBox() },
+                    onEquipHeroFromLoot = { controller.equipHeroFromLoot(it) },
+                    onClearLootReward = { controller.clearLootReward() },
+                    onUnlockRelic = { controller.unlockRelic(it) },
                     onSelectDifficulty = { controller.selectDifficulty(it) },
                     onBuyMetaUpgrade = { controller.buyMetaUpgrade(it) },
                     onPlay = { engine.startNewRun(hud.hero) },
                     onToggleSound = { controller.toggleSound() },
                     onToggleMusic = { controller.toggleMusic() },
-                    bannerPainter = bannerPainter,
-                    isDesktopMode = true,
+                    onSetControlMode = { controller.setControlMode(it) },
+                    onSetScreenShake = { controller.setScreenShakeEnabled(it) },
+                    onSetShowKeyHints = { controller.setShowKeyHints(it) },
+                    onSetJoystickFixed = { controller.setJoystickFixed(it) },
+                    onSetAutoAim = { controller.setAutoAim(it) },
                 )
             }
 
@@ -512,9 +617,6 @@ fun NexisDesktopContent(
                     choices = hud.draftChoices,
                     accent = AmberGold,
                     onPick = { engine.selectDraftCard(it) },
-                    rerollsLeft = hud.rerollsLeft,
-                    onReroll = { engine.rerollDraft() },
-                    isDesktopMode = true,
                 )
             }
 
@@ -525,9 +627,6 @@ fun NexisDesktopContent(
                     choices = hud.draftChoices,
                     accent = NexiCyan,
                     onPick = { engine.selectDraftCard(it) },
-                    rerollsLeft = hud.rerollsLeft,
-                    onReroll = { engine.rerollDraft() },
-                    isDesktopMode = true,
                 )
             }
 
@@ -537,8 +636,7 @@ fun NexisDesktopContent(
                     onBuy = { engine.buyShopOffer(it) },
                     onReroll = { engine.rerollShop() },
                     onSellWeapon = { engine.sellWeapon(it) },
-                    onNextWave = { engine.nextWaveFromShop() },
-                    isDesktopMode = true,
+                    onNextWave = { engine.startNextWaveFromShop() },
                 )
             }
 
@@ -548,10 +646,7 @@ fun NexisDesktopContent(
                     onResume = { engine.resumeGame() },
                     onRestart = { engine.startNewRun(hud.hero) },
                     onHome = { engine.returnToTitle() },
-                    onToggleSound = { controller.toggleSound() },
-                    onToggleMusic = { controller.toggleMusic() },
-                    onNextTrack = { engine.skipMusicTrack() },
-                    isDesktopMode = true,
+                    onOpenSettings = { showPauseSettingsDialog = true },
                 )
             }
 
@@ -560,12 +655,32 @@ fun NexisDesktopContent(
                     hud = hud,
                     onRetry = { engine.startNewRun(hud.hero) },
                     onHome = { engine.returnToTitle() },
-                    onEndless = if (hud.screen == GameScreen.VICTORY) ({ engine.continueEndless() }) else null,
-                    isDesktopMode = true,
                 )
             }
 
             GameScreen.PLAYING -> Unit
+        }
+
+        if (showPauseSettingsDialog) {
+            SettingsDialog(
+                controlMode = records.controlMode,
+                screenShakeEnabled = records.screenShakeEnabled,
+                showKeyHints = records.showKeyHints,
+                joystickFixed = records.joystickFixed,
+                autoAim = records.autoAim,
+                soundEnabled = hud.soundEnabled,
+                musicEnabled = hud.musicEnabled,
+                difficulty = hud.difficulty,
+                onSetControlMode = { controller.setControlMode(it) },
+                onSetScreenShake = { controller.setScreenShakeEnabled(it) },
+                onSetShowKeyHints = { controller.setShowKeyHints(it) },
+                onSetJoystickFixed = { controller.setJoystickFixed(it) },
+                onSetAutoAim = { controller.setAutoAim(it) },
+                onToggleSound = { controller.toggleSound() },
+                onToggleMusic = { controller.toggleMusic() },
+                onSelectDifficulty = { controller.selectDifficulty(it) },
+                onDismiss = { showPauseSettingsDialog = false },
+            )
         }
     }
 }

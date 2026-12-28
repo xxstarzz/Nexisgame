@@ -26,9 +26,9 @@ enum class Difficulty(
     val spawnMult: Float,
     val silverMult: Float,
 ) {
-    CHILL("chill", "Chill", 0.72f, 0.88f, 0.80f, 0.80f),
+    CHILL("chill", "Chill", 0.72f, 0.88f, 0.80f, 0.65f),
     NORMAL("normal", "Normal", 1.0f, 1.0f, 1.0f, 1.0f),
-    CHAOS("chaos", "Chaos (+50%)", 1.38f, 1.15f, 1.25f, 1.50f),
+    CHAOS("chaos", "Chaos (+35%)", 1.38f, 1.15f, 1.25f, 1.35f),
     ;
 
     companion object {
@@ -53,6 +53,23 @@ enum class HeroType(
     val unlockCost: Int = 0,
     val avatarStyle: String = "spud",
 ) {
+    NEXI(
+        displayName = "Nexi",
+        title = "Thunderblade",
+        perkSummary = "+12% Crit • +10% Speed • +10% XP",
+        abilityName = "THUNDER SLAM",
+        abilityDesc = "Sky-bolt shockwave + 5 chain arcs",
+        abilityCd = 4.4f,
+        abilityIconKey = "bolt",
+        abilityColorHex = 0xFF2CE8F5,
+        bodyColor = 0xFF2B4178,
+        shadeColor = 0xFF111B36,
+        accentColor = 0xFF2CE8F5,
+        startingWeapon = WeaponType.BAT,
+        bonusStats = PlayerStats(maxHp = 108f, speed = 8.1f, critChance = 0.12f, xpMult = 1.10f),
+        unlockCost = 0,
+        avatarStyle = "nexi",
+    ),
     SPUD(
         displayName = "Spud",
         title = "Bonk Bat",
@@ -67,7 +84,7 @@ enum class HeroType(
         accentColor = 0xFFEB3D47,
         startingWeapon = WeaponType.BAT,
         bonusStats = PlayerStats(maxHp = 110f, speed = 7.4f, xpMult = 1.10f),
-        unlockCost = 0,
+        unlockCost = 140,
         avatarStyle = "spud",
     ),
     CALCIUM(
@@ -84,7 +101,7 @@ enum class HeroType(
         accentColor = 0xFFEF4444,
         startingWeapon = WeaponType.SLINGSHOT,
         bonusStats = PlayerStats(maxHp = 85f, speed = 8.7f, critChance = 0.14f),
-        unlockCost = 25,
+        unlockCost = 150,
         avatarStyle = "skull",
     ),
     MEGACHAD(
@@ -101,7 +118,7 @@ enum class HeroType(
         accentColor = 0xFF38BDF8,
         startingWeapon = WeaponType.AURA,
         bonusStats = PlayerStats(maxHp = 116f, speed = 6.7f, aoe = 1.12f, hpRegen = 1.0f, maxShield = 1),
-        unlockCost = 30,
+        unlockCost = 180,
         avatarStyle = "knight",
     ),
     FOX(
@@ -118,7 +135,7 @@ enum class HeroType(
         accentColor = 0xFFFEF3C7,
         startingWeapon = WeaponType.BOOMERANG,
         bonusStats = PlayerStats(maxHp = 95f, speed = 8.0f, luck = 0.18f, critDmg = 1.75f),
-        unlockCost = 35,
+        unlockCost = 210,
         avatarStyle = "fox",
     ),
     AMOG(
@@ -135,7 +152,7 @@ enum class HeroType(
         accentColor = 0xFFBE123C,
         startingWeapon = WeaponType.SHOTGUN,
         bonusStats = PlayerStats(maxHp = 98f, speed = 7.2f, lifeSteal = 0.04f, dmgMult = 1.08f),
-        unlockCost = 40,
+        unlockCost = 240,
         avatarStyle = "hood",
     ),
     VALKYRIE(
@@ -152,7 +169,7 @@ enum class HeroType(
         accentColor = 0xFF38BDF8,
         startingWeapon = WeaponType.SPEAR,
         bonusStats = PlayerStats(maxHp = 104f, speed = 8.3f, dmgMult = 1.10f),
-        unlockCost = 40,
+        unlockCost = 240,
         avatarStyle = "winged",
     ),
     FROSTBIT(
@@ -169,7 +186,7 @@ enum class HeroType(
         accentColor = 0xFFE0F2FE,
         startingWeapon = WeaponType.FROST_STAFF,
         bonusStats = PlayerStats(maxHp = 96f, speed = 7.4f, armor = 0.10f, aoe = 1.12f),
-        unlockCost = 45,
+        unlockCost = 280,
         avatarStyle = "mage",
     ),
     REAPER(
@@ -186,7 +203,7 @@ enum class HeroType(
         accentColor = 0xFFF43F5E,
         startingWeapon = WeaponType.SCYTHE,
         bonusStats = PlayerStats(maxHp = 94f, speed = 7.9f, lifeSteal = 0.05f, dmgMult = 1.12f),
-        unlockCost = 55,
+        unlockCost = 360,
         avatarStyle = "hood",
     ),
     SOLARIS(
@@ -203,7 +220,7 @@ enum class HeroType(
         accentColor = 0xFFFFFBEB,
         startingWeapon = WeaponType.CHAKRAM,
         bonusStats = PlayerStats(maxHp = 100f, speed = 7.7f, atkSpd = 1.14f, goldMult = 1.10f),
-        unlockCost = 50,
+        unlockCost = 320,
         avatarStyle = "crown",
     ),
     ARCHER(
@@ -220,7 +237,7 @@ enum class HeroType(
         accentColor = 0xFFFEF08A,
         startingWeapon = WeaponType.CROSSBOW,
         bonusStats = PlayerStats(maxHp = 90f, speed = 8.4f, atkSpd = 1.16f, critChance = 0.14f),
-        unlockCost = 35,
+        unlockCost = 210,
         avatarStyle = "fox",
     ),
     TITAN(
@@ -237,7 +254,7 @@ enum class HeroType(
         accentColor = 0xFFFDE047,
         startingWeapon = WeaponType.HAMMER,
         bonusStats = PlayerStats(maxHp = 128f, speed = 6.9f, knockbackMult = 1.22f, armor = 0.08f),
-        unlockCost = 65,
+        unlockCost = 440,
         avatarStyle = "knight",
     ),
     ALCHEMIST(
@@ -254,7 +271,7 @@ enum class HeroType(
         accentColor = 0xFFE879F9,
         startingWeapon = WeaponType.POISON_FLASK,
         bonusStats = PlayerStats(maxHp = 96f, speed = 7.6f, luck = 0.20f, aoe = 1.15f),
-        unlockCost = 45,
+        unlockCost = 280,
         avatarStyle = "mage",
     ),
     ROGUE(
@@ -271,7 +288,7 @@ enum class HeroType(
         accentColor = 0xFF38BDF8,
         startingWeapon = WeaponType.DAGGER,
         bonusStats = PlayerStats(maxHp = 88f, speed = 8.9f, critChance = 0.18f, critDmg = 1.85f),
-        unlockCost = 40,
+        unlockCost = 250,
         avatarStyle = "hood",
     ),
     PRISM(
@@ -288,7 +305,7 @@ enum class HeroType(
         accentColor = 0xFF2CE8F5,
         startingWeapon = WeaponType.LASER_BEAM,
         bonusStats = PlayerStats(maxHp = 92f, speed = 7.8f, dmgMult = 1.14f, xpMult = 1.15f),
-        unlockCost = 70,
+        unlockCost = 480,
         avatarStyle = "crystal",
     ),
     ASTRAL(
@@ -305,7 +322,7 @@ enum class HeroType(
         accentColor = 0xFFFEF08A,
         startingWeapon = WeaponType.METEOR_ROD,
         bonusStats = PlayerStats(maxHp = 95f, speed = 7.6f, aoe = 1.18f, critDmg = 1.75f),
-        unlockCost = 80,
+        unlockCost = 560,
         avatarStyle = "mage",
     ),
     PYRO(
@@ -322,7 +339,7 @@ enum class HeroType(
         accentColor = 0xFFFDE047,
         startingWeapon = WeaponType.WHIP,
         bonusStats = PlayerStats(maxHp = 102f, speed = 8.1f, dmgMult = 1.16f),
-        unlockCost = 50,
+        unlockCost = 320,
         avatarStyle = "horned",
     ),
     SHINOBI(
@@ -339,7 +356,7 @@ enum class HeroType(
         accentColor = 0xFF2CE8F5,
         startingWeapon = WeaponType.SHURIKEN,
         bonusStats = PlayerStats(maxHp = 86f, speed = 9.0f, atkSpd = 1.12f, critChance = 0.12f),
-        unlockCost = 55,
+        unlockCost = 360,
         avatarStyle = "hood",
     ),
     WARDEN(
@@ -356,7 +373,7 @@ enum class HeroType(
         accentColor = 0xFF60A5FA,
         startingWeapon = WeaponType.SHIELD_BASH,
         bonusStats = PlayerStats(maxHp = 124f, speed = 6.8f, armor = 0.12f, maxShield = 2),
-        unlockCost = 60,
+        unlockCost = 400,
         avatarStyle = "knight",
     ),
     CORSAIR(
@@ -373,7 +390,7 @@ enum class HeroType(
         accentColor = 0xFFFBBF24,
         startingWeapon = WeaponType.CANNON,
         bonusStats = PlayerStats(maxHp = 108f, speed = 7.3f, goldMult = 1.25f, knockbackMult = 1.15f),
-        unlockCost = 65,
+        unlockCost = 440,
         avatarStyle = "crown",
     ),
     SAMURAI(
@@ -390,7 +407,7 @@ enum class HeroType(
         accentColor = 0xFFFEF08A,
         startingWeapon = WeaponType.KATANA,
         bonusStats = PlayerStats(maxHp = 98f, speed = 8.4f, dmgMult = 1.15f, critChance = 0.16f),
-        unlockCost = 75,
+        unlockCost = 520,
         avatarStyle = "horned",
     ),
     DAWN(
@@ -407,7 +424,7 @@ enum class HeroType(
         accentColor = 0xFFFFFFFF,
         startingWeapon = WeaponType.SOLAR_ORB,
         bonusStats = PlayerStats(maxHp = 112f, speed = 7.6f, hpRegen = 2.0f, xpMult = 1.15f),
-        unlockCost = 70,
+        unlockCost = 480,
         avatarStyle = "winged",
     ),
     WARLOCK(
@@ -424,7 +441,7 @@ enum class HeroType(
         accentColor = 0xFFF0ABFC,
         startingWeapon = WeaponType.VOID_TOME,
         bonusStats = PlayerStats(maxHp = 96f, speed = 7.5f, dmgMult = 1.18f, aoe = 1.15f),
-        unlockCost = 85,
+        unlockCost = 620,
         avatarStyle = "horned",
     ),
     MECHA(
@@ -441,7 +458,7 @@ enum class HeroType(
         accentColor = 0xFFFB923C,
         startingWeapon = WeaponType.DRILL,
         bonusStats = PlayerStats(maxHp = 114f, speed = 7.4f, atkSpd = 1.20f, armor = 0.10f),
-        unlockCost = 75,
+        unlockCost = 520,
         avatarStyle = "knight",
     ),
     GLACIER(
@@ -458,7 +475,7 @@ enum class HeroType(
         accentColor = 0xFFBAE6FD,
         startingWeapon = WeaponType.ICE_LANCE,
         bonusStats = PlayerStats(maxHp = 110f, speed = 7.3f, dmgMult = 1.14f, maxShield = 1),
-        unlockCost = 80,
+        unlockCost = 560,
         avatarStyle = "crystal",
     ),
     STORM(
@@ -475,7 +492,7 @@ enum class HeroType(
         accentColor = 0xFF38BDF8,
         startingWeapon = WeaponType.THUNDER_AXE,
         bonusStats = PlayerStats(maxHp = 108f, speed = 7.9f, dmgMult = 1.18f, atkSpd = 1.12f),
-        unlockCost = 90,
+        unlockCost = 680,
         avatarStyle = "crown",
     ),
 }
@@ -494,34 +511,34 @@ enum class WeaponType(
     val unlockCost: Int = 0,
 ) {
     BAT("Bonk Bat", "MELEE", 19f, 0.88f, 3.8f, 0f, 13f, 20, 0xFFD97706, "Heavy knockback arc", 0),
-    SLINGSHOT("Slingshot", "RANGED", 10f, 0.48f, 11.5f, 18.5f, 4.2f, 18, 0xFFFDE047, "Fast long-range bolts", 20),
-    AURA("Aura Ring", "PULSE", 10f, 0.62f, 3.9f, 0f, 6.0f, 24, 0xFF38BDF8, "Shockwaves all around", 25),
-    BOOMERANG("Boomerang", "RETURN", 14f, 1.02f, 10.5f, 15f, 5.0f, 26, 0xFF34D399, "Piercing return blade", 25),
-    SHOTGUN("Blaster", "SPREAD", 7.5f, 1.18f, 9.2f, 16.5f, 8.2f, 28, 0xFFFB923C, "5-pellet burst", 30),
-    LIGHTNING("Zap Rod", "CHAIN", 16f, 1.28f, 10.2f, 0f, 2.8f, 30, 0xFF7DD3FC, "3-target chain zap", 35),
-    FIREWAND("Fire Wand", "BOOM", 21f, 1.42f, 11.2f, 12.5f, 8.2f, 32, 0xFFFF5722, "Explosive fireballs", 35),
-    SAW("Saw Blade", "ORBIT", 11f, 0.40f, 2.4f, 0f, 5.0f, 29, 0xFFE2E8F0, "Rapid close shredder", 30),
+    SLINGSHOT("Slingshot", "RANGED", 10f, 0.48f, 11.5f, 18.5f, 4.2f, 18, 0xFFFDE047, "Fast long-range bolts", 95),
+    AURA("Aura Ring", "PULSE", 10f, 0.62f, 3.9f, 0f, 6.0f, 24, 0xFF38BDF8, "Shockwaves all around", 120),
+    BOOMERANG("Boomerang", "RETURN", 14f, 1.02f, 10.5f, 15f, 5.0f, 26, 0xFF34D399, "Piercing return blade", 125),
+    SHOTGUN("Blaster", "SPREAD", 7.5f, 1.18f, 9.2f, 16.5f, 8.2f, 28, 0xFFFB923C, "5-pellet burst", 150),
+    LIGHTNING("Zap Rod", "CHAIN", 16f, 1.28f, 10.2f, 0f, 2.8f, 30, 0xFF7DD3FC, "3-target chain zap", 175),
+    FIREWAND("Fire Wand", "BOOM", 21f, 1.42f, 11.2f, 12.5f, 8.2f, 32, 0xFFFF5722, "Explosive fireballs", 180),
+    SAW("Saw Blade", "ORBIT", 11f, 0.40f, 2.4f, 0f, 5.0f, 29, 0xFFE2E8F0, "Rapid close shredder", 150),
     // 20 new weapons unlocked with Silver
-    SPEAR("Sky Spear", "PIERCE", 26f, 0.94f, 12.2f, 22f, 7.5f, 28, 0xFFFEF08A, "Long piercing lance", 35),
-    FROST_STAFF("Frost Staff", "CHILL", 14f, 1.12f, 10.8f, 14f, 4.5f, 30, 0xFF7DD3FC, "Freezing ice orbs", 40),
-    SCYTHE("Reap Scythe", "SWEEP", 24f, 1.06f, 4.4f, 0f, 9.0f, 32, 0xFFF43F5E, "Wide crimson crescent", 45),
-    CHAKRAM("Sun Chakram", "RETURN", 18f, 0.96f, 11.5f, 16.5f, 5.5f, 30, 0xFFFBBF24, "Twin spinning return disc", 45),
-    CROSSBOW("Repeater", "BURST", 11f, 0.86f, 12.4f, 20f, 4.0f, 26, 0xFF4ADE80, "Rapid 3-bolt burst", 35),
-    HAMMER("Thor Hammer", "SHOCK", 30f, 1.38f, 4.2f, 0f, 16f, 34, 0xFF818CF8, "Slam + chain bolts", 55),
-    POISON_FLASK("Venom Flask", "TOXIC", 16f, 1.24f, 9.5f, 12f, 3.0f, 28, 0xFF84CC16, "Splash toxic cloud", 40),
-    DAGGER("Twin Dagger", "CRIT", 12f, 0.44f, 3.1f, 0f, 4.0f, 24, 0xFF94A3B8, "Fast high-crit slash", 35),
-    LASER_BEAM("Prism Beam", "BEAM", 22f, 1.16f, 13.0f, 0f, 3.2f, 34, 0xFFE879F9, "Instant piercing ray", 60),
-    METEOR_ROD("Star Rod", "METEOR", 36f, 1.65f, 12.5f, 0f, 10f, 38, 0xFF60A5FA, "Calls sky-blast ring", 70),
-    WHIP("Flame Whip", "LASH", 17f, 0.82f, 6.2f, 0f, 6.5f, 28, 0xFFFF6B35, "Long burning line", 45),
-    SHURIKEN("Shuriken", "STAR", 10f, 0.62f, 10.6f, 19f, 3.0f, 26, 0xFF2CE8F5, "3-star ninja fan", 45),
-    SHIELD_BASH("Bastion", "GUARD", 20f, 1.00f, 3.9f, 0f, 18f, 30, 0xFF60A5FA, "Heavy push shield slam", 50),
-    CANNON("Mini Cannon", "BLAST", 34f, 1.56f, 11.0f, 11.5f, 14f, 36, 0xFFF59E0B, "Heavy cannonball boom", 55),
-    KATANA("Wind Katana", "SLASH", 22f, 0.72f, 4.6f, 0f, 7.0f, 34, 0xFF34D399, "Fast piercing wind wave", 65),
-    SOLAR_ORB("Solar Orb", "NOVA", 19f, 1.26f, 4.9f, 0f, 7.5f, 34, 0xFFFDE047, "Burning golden nova", 60),
-    VOID_TOME("Void Tome", "PULL", 18f, 1.36f, 5.4f, 0f, -8f, 36, 0xFFA855F7, "Gravity vortex crush", 75),
-    DRILL("Turbo Drill", "SHRED", 9f, 0.28f, 3.4f, 0f, 5.5f, 30, 0xFF38BDF8, "Rapid cone shredder", 65),
-    ICE_LANCE("Glacier Pike", "FREEZE", 23f, 1.08f, 12.2f, 20f, 6.5f, 34, 0xFFBAE6FD, "Freezing pierce lance", 70),
-    THUNDER_AXE("Storm Axe", "CLEAVE", 28f, 1.18f, 4.5f, 0f, 12f, 36, 0xFFFACC15, "Cleave + chain zap", 80),
+    SPEAR("Sky Spear", "PIERCE", 26f, 0.94f, 12.2f, 22f, 7.5f, 28, 0xFFFEF08A, "Long piercing lance", 180),
+    FROST_STAFF("Frost Staff", "CHILL", 14f, 1.12f, 10.8f, 14f, 4.5f, 30, 0xFF7DD3FC, "Freezing ice orbs", 210),
+    SCYTHE("Reap Scythe", "SWEEP", 24f, 1.06f, 4.4f, 0f, 9.0f, 32, 0xFFF43F5E, "Wide crimson crescent", 240),
+    CHAKRAM("Sun Chakram", "RETURN", 18f, 0.96f, 11.5f, 16.5f, 5.5f, 30, 0xFFFBBF24, "Twin spinning return disc", 240),
+    CROSSBOW("Repeater", "BURST", 11f, 0.86f, 12.4f, 20f, 4.0f, 26, 0xFF4ADE80, "Rapid 3-bolt burst", 175),
+    HAMMER("Thor Hammer", "SHOCK", 30f, 1.38f, 4.2f, 0f, 16f, 34, 0xFF818CF8, "Slam + chain bolts", 320),
+    POISON_FLASK("Venom Flask", "TOXIC", 16f, 1.24f, 9.5f, 12f, 3.0f, 28, 0xFF84CC16, "Splash toxic cloud", 210),
+    DAGGER("Twin Dagger", "CRIT", 12f, 0.44f, 3.1f, 0f, 4.0f, 24, 0xFF94A3B8, "Fast high-crit slash", 175),
+    LASER_BEAM("Prism Beam", "BEAM", 22f, 1.16f, 13.0f, 0f, 3.2f, 34, 0xFFE879F9, "Instant piercing ray", 360),
+    METEOR_ROD("Star Rod", "METEOR", 36f, 1.65f, 12.5f, 0f, 10f, 38, 0xFF60A5FA, "Calls sky-blast ring", 440),
+    WHIP("Flame Whip", "LASH", 17f, 0.82f, 6.2f, 0f, 6.5f, 28, 0xFFFF6B35, "Long burning line", 240),
+    SHURIKEN("Shuriken", "STAR", 10f, 0.62f, 10.6f, 19f, 3.0f, 26, 0xFF2CE8F5, "3-star ninja fan", 240),
+    SHIELD_BASH("Bastion", "GUARD", 20f, 1.00f, 3.9f, 0f, 18f, 30, 0xFF60A5FA, "Heavy push shield slam", 280),
+    CANNON("Mini Cannon", "BLAST", 34f, 1.56f, 11.0f, 11.5f, 14f, 36, 0xFFF59E0B, "Heavy cannonball boom", 320),
+    KATANA("Wind Katana", "SLASH", 22f, 0.72f, 4.6f, 0f, 7.0f, 34, 0xFF34D399, "Fast piercing wind wave", 400),
+    SOLAR_ORB("Solar Orb", "NOVA", 19f, 1.26f, 4.9f, 0f, 7.5f, 34, 0xFFFDE047, "Burning golden nova", 360),
+    VOID_TOME("Void Tome", "PULL", 18f, 1.36f, 5.4f, 0f, -8f, 36, 0xFFA855F7, "Gravity vortex crush", 480),
+    DRILL("Turbo Drill", "SHRED", 9f, 0.28f, 3.4f, 0f, 5.5f, 30, 0xFF38BDF8, "Rapid cone shredder", 400),
+    ICE_LANCE("Glacier Pike", "FREEZE", 23f, 1.08f, 12.2f, 20f, 6.5f, 34, 0xFFBAE6FD, "Freezing pierce lance", 440),
+    THUNDER_AXE("Storm Axe", "CLEAVE", 28f, 1.18f, 4.5f, 0f, 12f, 36, 0xFFFACC15, "Cleave + chain zap", 520),
 }
 
 enum class Rarity(
@@ -587,7 +604,7 @@ data class TrophyDef(
     val id: String,
     val name: String,
     val desc: String,
-    val rewardSilver: Int = 10,
+    val rewardSilver: Int = 6,
 )
 
 data class UpgradeCard(
@@ -617,8 +634,21 @@ data class RelicDef(
     val price: Int,
     val iconKey: String,
     val colorHex: Long,
-    val unlockCost: Int = 35,
+    val unlockCost: Int = 180,
 )
+
+sealed interface LootBoxReward {
+    data class HeroUnlock(val hero: HeroType) : LootBoxReward
+    data class WeaponUnlock(val weapon: WeaponType) : LootBoxReward
+    data class HeroUpgrade(
+        val hero: HeroType,
+        val newLevel: Int,
+        val hpBonusPct: Int,
+        val dmgBonusPct: Int,
+        val spdBonusPct: Int,
+        val atkSpdBonusPct: Int,
+    ) : LootBoxReward
+}
 
 sealed interface ShopOffer {
     val id: Int
@@ -707,6 +737,8 @@ class Enemy(
     var moveRatio: Float = 0f,
     var attackAnim: Float = 0f,
     var windupAnim: Float = 0f,
+    var climbY: Float = 0f,
+    var isClimbing: Boolean = false,
     var dead: Boolean = false,
 )
 
@@ -799,6 +831,15 @@ class LightningBolt(
     val maxLife: Float = 0.2f,
 )
 
+class TeleportBeamEffect(
+    val x: Float,
+    val z: Float,
+    val colorHex: Long,
+    var life: Float,
+    val maxLife: Float,
+    val isArrival: Boolean,
+)
+
 class Particle(
     var x: Float,
     var y: Float,
@@ -824,7 +865,7 @@ class FloatingText(
 
 data class HudSnapshot(
     val screen: GameScreen = GameScreen.TITLE,
-    val hero: HeroType = HeroType.SPUD,
+    val hero: HeroType = HeroType.NEXI,
     val difficulty: Difficulty = Difficulty.NORMAL,
     val wave: Int = 1,
     val waveTimeRemaining: Float = 60f,
@@ -869,4 +910,15 @@ data class HudSnapshot(
     val showKeyHints: Boolean = true,
     val joystickFixed: Boolean = false,
     val autoAim: Boolean = true,
+    val floorThemeName: String = "Sunstone Courtyard",
+    val floorThemeAccentHex: Long = 0xFF38BDF8L,
+    val mobDamageTier: Int = 0,
+    val mobDamageMult: Float = 1.0f,
+    val portalOpen: Boolean = false,
+    val floorCleared: Boolean = false,
+    val bossLocked: Boolean = false,
+    val stageWave: Int = 1,
+    val stageWavesCleared: Int = 0,
+    val wavesPerStage: Int = PlaygroundWorld.WAVES_PER_STAGE,
+    val portalLocked: Boolean = true,
 )

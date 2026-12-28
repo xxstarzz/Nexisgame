@@ -10,13 +10,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = GamePrefsRepository(application)
     val soundEngine = SoundEngine()
+    private val lootRng = Random(System.currentTimeMillis())
 
     private val _records = MutableStateFlow(PlayerRecords())
     val records: StateFlow<PlayerRecords> = _records.asStateFlow()
+
+    private val _pendingLootReward = MutableStateFlow<LootBoxReward?>(null)
+    val pendingLootReward: StateFlow<LootBoxReward?> = _pendingLootReward.asStateFlow()
+
+    private var isOpeningLootBox = false
 
     val engine: GameEngine = GameEngine(
         soundEngine = soundEngine,
@@ -86,27 +93,92 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun unlockHero(hero: HeroType) {
+    fun currentLootBoxCost(rec: PlayerRecords = _records.value): Int {
+        val allHeroesUnlocked = HeroType.entries.all { it.name in rec.unlockedHeroes }
+        return if (allHeroesUnlocked) GameCatalog.UPGRADE_LOOT_BOX_COST else GameCatalog.LOOT_BOX_COST
+    }
+
+    fun openLootBox() {
+        if (isOpeningLootBox) return
         val rec = _records.value
-        if (hero.name in rec.unlockedHeroes || rec.silver < hero.unlockCost) return
+        val lockedHeroes = HeroType.entries.filter { it.name !in rec.unlockedHeroes }
+        val lockedWeapons = WeaponType.entries.filter { it.name !in rec.unlockedWeapons }
+        val upgradeableHeroes = HeroType.entries.filter {
+            it.name in rec.unlockedHeroes && rec.heroUpgradeLevel(it.name) < GameCatalog.MAX_HERO_STAT_LEVEL
+        }
+
+        val cost = currentLootBoxCost(rec)
+        if (rec.silver < cost) return
+
+        // Decide the reward pool:
+        // - While champions remain locked: roll a random champion (55%) or weapon (45%).
+        // - Once all champions are unlocked: upgrade a random champion's base stats
+        //   (with a 25% chance for any remaining locked weapon so nothing stays unobtainable).
+        val reward: LootBoxReward = when {
+            lockedHeroes.isNotEmpty() -> {
+                val rollHero = lockedWeapons.isEmpty() || lootRng.nextFloat() < 0.55f
+                if (rollHero) {
+                    LootBoxReward.HeroUnlock(lockedHeroes.random(lootRng))
+                } else {
+                    LootBoxReward.WeaponUnlock(lockedWeapons.random(lootRng))
+                }
+            }
+            upgradeableHeroes.isNotEmpty() -> {
+                val rollWeapon = lockedWeapons.isNotEmpty() && lootRng.nextFloat() < 0.25f
+                if (rollWeapon) {
+                    LootBoxReward.WeaponUnlock(lockedWeapons.random(lootRng))
+                } else {
+                    val chosen = upgradeableHeroes.random(lootRng)
+                    val newLvl = rec.heroUpgradeLevel(chosen.name) + 1
+                    LootBoxReward.HeroUpgrade(
+                        hero = chosen,
+                        newLevel = newLvl,
+                        hpBonusPct = GameCatalog.HERO_UPGRADE_HP_PCT,
+                        dmgBonusPct = GameCatalog.HERO_UPGRADE_DMG_PCT,
+                        spdBonusPct = GameCatalog.HERO_UPGRADE_SPD_PCT,
+                        atkSpdBonusPct = GameCatalog.HERO_UPGRADE_ATK_PCT,
+                    )
+                }
+            }
+            lockedWeapons.isNotEmpty() -> LootBoxReward.WeaponUnlock(lockedWeapons.random(lootRng))
+            else -> return
+        }
+
+        isOpeningLootBox = true
         viewModelScope.launch {
-            if (prefs.unlockHero(hero.name, hero.unlockCost)) {
-                soundEngine.play(SoundEngine.Sfx.BUY, 0.72f)
-                engine.selectHero(hero)
-                engine.showToast("UNLOCKED ${hero.displayName.uppercase()}!")
+            try {
+                val ok = when (reward) {
+                    is LootBoxReward.HeroUnlock -> prefs.openLootBox(
+                        cost = cost,
+                        unlockHeroId = reward.hero.name,
+                    )
+                    is LootBoxReward.WeaponUnlock -> prefs.openLootBox(
+                        cost = cost,
+                        unlockWeaponId = reward.weapon.name,
+                    )
+                    is LootBoxReward.HeroUpgrade -> prefs.openLootBox(
+                        cost = cost,
+                        upgradeHeroId = reward.hero.name,
+                        maxStatLevel = GameCatalog.MAX_HERO_STAT_LEVEL,
+                    )
+                }
+                if (ok) {
+                    soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
+                    _pendingLootReward.value = reward
+                }
+            } finally {
+                isOpeningLootBox = false
             }
         }
     }
 
-    fun unlockWeapon(weapon: WeaponType) {
-        val rec = _records.value
-        if (weapon.name in rec.unlockedWeapons || rec.silver < weapon.unlockCost) return
-        viewModelScope.launch {
-            if (prefs.unlockWeapon(weapon.name, weapon.unlockCost)) {
-                soundEngine.play(SoundEngine.Sfx.BUY, 0.68f)
-                engine.showToast("UNLOCKED ${weapon.displayName.uppercase()}!")
-            }
-        }
+    fun clearLootReward() {
+        _pendingLootReward.value = null
+    }
+
+    fun equipHeroFromLoot(hero: HeroType) {
+        engine.selectHero(hero)
+        _pendingLootReward.value = null
     }
 
     fun unlockRelic(relic: RelicDef) {

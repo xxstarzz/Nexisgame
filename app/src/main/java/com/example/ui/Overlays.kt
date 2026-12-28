@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.GameCatalog
 import com.example.game.HudSnapshot
+import com.example.game.PlaygroundWorld
 import com.example.game.ShopOffer
 import com.example.game.UpgradeCard
 import com.example.ui.theme.AmberGold
@@ -237,13 +238,21 @@ fun ShopScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val nextFloor = hud.wave + 1
+                        val nextTheme = PlaygroundWorld.floorTheme(nextFloor)
+                        val nextDmgBoost = hud.wave % PlaygroundWorld.STAGES_PER_DAMAGE_TIER == 0
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = stringResource(R.string.label_wave_shop),
                                 color = AmberGold,
                                 style = MaterialTheme.typography.titleLarge,
                             )
-                            RarityPill("Wave ${hud.wave} Cleared!", LimeXp)
+                            RarityPill("Floor ${hud.wave} Cleared!", LimeXp)
+                            RarityPill("Next: F$nextFloor • ${nextTheme.name}", Color(nextTheme.accentHex))
+                            if (nextDmgBoost) {
+                                val mult = PlaygroundWorld.mobDamageTierMultiplier(nextFloor)
+                                RarityPill("MOB DMG x${"%.2f".format(mult)}!", ChiliRed)
+                            }
                         }
                         Row(
                             modifier = Modifier
@@ -411,9 +420,26 @@ fun ShopScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    val nextFloor = hud.wave + 1
+                    val nextTheme = PlaygroundWorld.floorTheme(nextFloor)
+                    val nextDmgBoost = hud.wave % PlaygroundWorld.STAGES_PER_DAMAGE_TIER == 0
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(stringResource(R.string.label_wave_shop), color = AmberGold, style = MaterialTheme.typography.headlineMedium)
-                        Text("Wave ${hud.wave} Cleared!", color = LimeXp, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Floor ${hud.wave} Cleared • Next: F$nextFloor (${nextTheme.name})",
+                            color = Color(nextTheme.accentHex),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (nextDmgBoost) {
+                            val mult = PlaygroundWorld.mobDamageTierMultiplier(nextFloor)
+                            Text(
+                                text = "⚠ 5 Stages Cleared: Mob DMG rises to x${"%.2f".format(mult)}!",
+                                color = ChiliRed,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier
@@ -738,7 +764,7 @@ fun PauseOverlay(
         ) {
             Text(stringResource(R.string.label_paused), color = NexiCyan, style = MaterialTheme.typography.headlineMedium)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                MiniStat("WAVE", "${hud.wave}")
+                MiniStat("FLOOR", "${hud.wave}")
                 MiniStat("KOs", "${hud.kills}")
                 MiniStat("GOLD", "${hud.gold}")
                 MiniStat("LVL", "${hud.level}")
@@ -852,7 +878,7 @@ fun EndRunOverlay(
                     .padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
             ) {
-                MiniStat("WAVE", "${hud.wave}")
+                MiniStat("FLOOR", "${hud.wave}")
                 MiniStat("KOs", "${hud.kills}")
                 MiniStat("LVL", "${hud.level}")
                 MiniStat("COMBO", "x${hud.maxCombo}")

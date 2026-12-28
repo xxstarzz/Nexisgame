@@ -15,14 +15,14 @@ private fun GameEngine.pickRingSpawnPos(minDist: Float, maxDist: Float, radius: 
     var x = playerX
     var z = playerZ
     var tries = 0
-    val half = PlaygroundWorld.currentArenaHalf(wave)
+    val half = PlaygroundWorld.currentArenaHalf()
     do {
         val a = rng.nextFloat() * 2f * PI.toFloat()
         val d = minDist + rng.nextFloat() * (maxDist - minDist)
         x = (playerX + cos(a) * d).coerceIn(-half + 2.5f, half - 2.5f)
         z = (playerZ + sin(a) * d).coerceIn(-half + 2.5f, half - 2.5f)
         tries++
-    } while (PlaygroundWorld.hitsWall(x, z, radius, wave) && tries < 28)
+    } while (PlaygroundWorld.hitsWall(x, z, radius) && tries < 28)
     return x to z
 }
 
@@ -44,8 +44,9 @@ fun GameEngine.spawnEnemy(def: MonsterDef, forceElite: Boolean = false) {
     val timeScale = 1f + (runElapsedTime / 120f) * 0.28f
     val intraWave = 1f + currentWaveProgress() * 0.18f
 
+    val stageDmgMult = PlaygroundWorld.mobDamageTierMultiplier(wave)
     var hpMul = difficulty.hpMult * (1f + waveIdx * 0.24f) * (1.06f.pow(waveIdx)) * timeScale * intraWave
-    var dmgMul = difficulty.hpMult * (1f + waveIdx * 0.14f + (runElapsedTime / 150f) * 0.20f)
+    var dmgMul = difficulty.hpMult * stageDmgMult * (1f + waveIdx * 0.14f + (runElapsedTime / 150f) * 0.20f)
     var spdMul = difficulty.spdMult * (1f + waveIdx * 0.055f + currentWaveProgress() * 0.06f).coerceAtMost(1.85f)
 
     val eliteChance = when {
@@ -164,7 +165,7 @@ fun GameEngine.spawnBoss() {
     val tier = (wave / 5).coerceAtLeast(1)
     val (bx, bz) = pickRingSpawnPos(20f, 30f, 1.9f)
     val hp = (320f + (tier - 1) * 240f) * (1.15f.pow((tier - 1).coerceAtLeast(0))) * difficulty.hpMult
-    val dmg = (26f + (tier - 1) * 9f) * difficulty.hpMult
+    val dmg = (26f + (tier - 1) * 9f) * difficulty.hpMult * PlaygroundWorld.mobDamageTierMultiplier(wave)
     val baseSpd = (2.6f + (tier - 1) * 0.35f).coerceAtMost(4.5f) * difficulty.spdMult
 
     val (id, title, bodyHex, radius, spdScale) = when ((tier - 1) % 4) {
@@ -211,14 +212,28 @@ fun GameEngine.updateWeapons(dt: Float) {
     if (count == 0) return
     val aoe = effectiveAoe()
     val atkSpd = effectiveAtkSpd()
+    // Find nearest living enemy once per frame without allocating intermediate lists
+    var nearest: Enemy? = null
+    var nearestDistSq = Float.MAX_VALUE
+    for (ei in 0 until enemies.size) {
+        val e = enemies[ei]
+        if (e.dead) continue
+        val dx = e.x - playerX
+        val dz = e.z - playerZ
+        val dSq = dx * dx + dz * dz
+        if (dSq < nearestDistSq) {
+            nearestDistSq = dSq
+            nearest = e
+        }
+    }
     for (i in 0 until count) {
         val w = weapons[i]
         w.swingProgress = (w.swingProgress - dt * 4.5f).coerceAtLeast(0f)
         w.timer -= dt
-        val range = w.type.range * aoe
-        val nearest = enemies.filter { !it.dead }.minByOrNull { hypot(it.x - playerX, it.z - playerZ) }
-        w.aimAngle = if (nearest != null && hypot(nearest.x - playerX, nearest.z - playerZ) <= range + 2f) {
-            atan2(nearest.x - playerX, nearest.z - playerZ)
+        val reach = w.type.range * aoe + 2f
+        val tgt = nearest
+        w.aimAngle = if (tgt != null && nearestDistSq <= reach * reach) {
+            atan2(tgt.x - playerX, tgt.z - playerZ)
         } else {
             playerFacing
         }
@@ -237,6 +252,41 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
     val kb = def.knockback * effectiveKnockback()
     val range = def.range * effectiveAoe() * if (isEvo) 1.18f else 1f
     val aim = w.aimAngle
+    val action = when (def) {
+        WeaponType.SLINGSHOT,
+        WeaponType.SHOTGUN,
+        WeaponType.CROSSBOW,
+        WeaponType.CANNON,
+        WeaponType.SPEAR,
+        WeaponType.ICE_LANCE,
+        WeaponType.BOOMERANG,
+        WeaponType.CHAKRAM,
+        WeaponType.SHURIKEN,
+        -> HeroAction.SHOOT
+
+        WeaponType.AURA,
+        WeaponType.LIGHTNING,
+        WeaponType.FIREWAND,
+        WeaponType.FROST_STAFF,
+        WeaponType.POISON_FLASK,
+        WeaponType.LASER_BEAM,
+        WeaponType.METEOR_ROD,
+        WeaponType.SOLAR_ORB,
+        WeaponType.VOID_TOME,
+        -> HeroAction.CAST
+
+        else -> HeroAction.MELEE
+    }
+    triggerHeroAction(
+        action = action,
+        angle = aim,
+        duration = when (action) {
+            HeroAction.SHOOT -> 0.72f
+            HeroAction.CAST -> 0.78f
+            else -> 0.86f
+        },
+        accentHex = if (isEvo) 0xFFFF4D6DL else def.accentHex,
+    )
 
     when (def) {
         WeaponType.BAT -> {
@@ -672,7 +722,7 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                 val d = hypot(e.x - playerX, e.z - playerZ)
                 if (d in 1.1f..range) {
                     val pull = if (e.isBoss) 0.9f else (if (isEvo) 3.4f else 2.4f)
-                    val res = PlaygroundWorld.resolveWalls(e.x + (playerX - e.x) / d * pull, e.z + (playerZ - e.z) / d * pull, e.def.radius, wave)
+                    val res = PlaygroundWorld.resolveWalls(e.x + (playerX - e.x) / d * pull, e.z + (playerZ - e.z) / d * pull, e.def.radius)
                     e.x = res.first
                     e.z = res.second
                     hitEnemy(e, dmg, 0f, atan2(playerX - e.x, playerZ - e.z))
@@ -925,7 +975,6 @@ fun GameEngine.updateRelics(dt: Float) {
                             e.x + sin(pullAng) * dist * pullScale,
                             e.z + cos(pullAng) * dist * pullScale,
                             e.def.radius,
-                            wave,
                         )
                         e.x = pulled.first
                         e.z = pulled.second
@@ -1082,9 +1131,15 @@ fun GameEngine.updateEnemies(dt: Float) {
             e.moveRatio = 0f
             e.vx *= 0.84f
             e.vz *= 0.84f
-            val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius, wave)
-            e.x = res.first
-            e.z = res.second
+            collisionOut.x = e.x + e.vx * dt
+            collisionOut.z = e.z + e.vz * dt
+            PlaygroundWorld.resolveMobClimbableWallsInPlace(collisionOut, e.def.radius)
+            e.x = collisionOut.x
+            e.z = collisionOut.z
+            val onWallFrozen = PlaygroundWorld.isOverInteriorWall(e.x, e.z, e.def.radius * 0.72f)
+            e.isClimbing = onWallFrozen
+            val targetY = if (onWallFrozen) WALL_HEIGHT_U else 0f
+            e.climbY += (targetY - e.climbY) * (dt * 6.0f).coerceAtMost(1f)
             continue
         }
 
@@ -1096,12 +1151,18 @@ fun GameEngine.updateEnemies(dt: Float) {
             e.z = rz
             e.vx = 0f
             e.vz = 0f
+            e.climbY = 0f
+            e.isClimbing = false
             d = hypot(playerX - e.x, playerZ - e.z).coerceAtLeast(0.001f)
         }
         val ang = atan2(playerX - e.x, playerZ - e.z)
         e.facing = ang
         val chillMult = if (enemyBiome == "Frost Garden") 0.72f else 1f
-        val effSpeed = e.speed * chillMult
+        // Mobs can climb over interior walls, but move noticeably slower (42%) while climbing!
+        val climbingNow = PlaygroundWorld.isOverInteriorWall(e.x, e.z, e.def.radius * 0.72f)
+        e.isClimbing = climbingNow
+        val climbSpeedMult = if (climbingNow || e.climbY > 0.14f) 0.42f else 1f
+        val effSpeed = e.speed * chillMult * climbSpeedMult
         var nextWindup = 0f
 
         when {
@@ -1303,12 +1364,24 @@ fun GameEngine.updateEnemies(dt: Float) {
         }
         e.vx *= 0.88f
         e.vz *= 0.88f
-        val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius, wave)
-        e.x = res.first
-        e.z = res.second
+        collisionOut.x = e.x + e.vx * dt
+        collisionOut.z = e.z + e.vz * dt
+        PlaygroundWorld.resolveMobClimbableWallsInPlace(collisionOut, e.def.radius)
+        e.x = collisionOut.x
+        e.z = collisionOut.z
+        val onWallAfter = PlaygroundWorld.isOverInteriorWall(e.x, e.z, e.def.radius * 0.72f)
+        e.isClimbing = onWallAfter
+        val targetClimbY = if (onWallAfter) WALL_HEIGHT_U else 0f
+        val climbLerpRate = if (onWallAfter) 5.5f else 7.2f
+        e.climbY += (targetClimbY - e.climbY) * (dt * climbLerpRate).coerceAtMost(1f)
+        if (e.climbY < 0.015f && !onWallAfter) e.climbY = 0f
+        if (onWallAfter && rng.nextFloat() < dt * 3.8f) {
+            spawnParticles(e.x, e.climbY + 0.15f, e.z, currentFloorTheme.wallTopHiHex, 1)
+        }
         val actualSpeed = hypot(e.vx, e.vz)
         e.moveRatio = (actualSpeed / effSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
-        e.walkPhase += dt * (2.6f + actualSpeed * 1.65f)
+        val scrambleMul = if (onWallAfter) 1.45f else 1f
+        e.walkPhase += dt * (2.6f + actualSpeed * 1.65f) * scrambleMul
 
         if (!e.isGoblin && d < e.def.radius + playerR + 0.12f && hurtTimer <= 0f && jumpTimer <= 0f) {
             e.attackAnim = 1f
@@ -1354,7 +1427,7 @@ fun GameEngine.updateProjectiles(dt: Float) {
 
         if (!pr.isBoomerang) {
             pr.distTraveled += hypot(pr.vx, pr.vz) * dt
-            if (pr.life <= 0f || pr.distTraveled > pr.range || PlaygroundWorld.hitsWall(pr.x, pr.z, 0.32f, wave)) dead = true
+            if (pr.life <= 0f || pr.distTraveled > pr.range || PlaygroundWorld.hitsWall(pr.x, pr.z, 0.32f)) dead = true
         }
 
         if (pr.isEnemy) {
@@ -1485,9 +1558,9 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
                         grantRelic(pool.random(rng))
                     } else {
                         gold += 25
-                        silverBonusThisRun += 5
+                        silverBonusThisRun += 2
                         playerHp = min(stats.maxHp, playerHp + stats.maxHp * 0.25f)
-                        addText(playerX, 2.3f, playerZ, "+25G +5 SILV +HP!", 0xFFFDE047L, 19f)
+                        addText(playerX, 2.3f, playerZ, "+25G +2 SILV +HP!", 0xFFFDE047L, 19f)
                         soundEngine.play(SoundEngine.Sfx.SHRINE, 0.65f)
                     }
                 }
@@ -1501,13 +1574,6 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
 
 fun GameEngine.updateEffects(dt: Float) {
     crates.forEach { if (it.hitFlash > 0f) it.hitFlash = (it.hitFlash - dt * 6f).coerceAtLeast(0f) }
-    if (gateFlashTimer > 0f) gateFlashTimer = (gateFlashTimer - dt).coerceAtLeast(0f)
-    val git = droppingGates.iterator()
-    while (git.hasNext()) {
-        val dg = git.next()
-        dg.life -= dt
-        if (dg.life <= 0f) git.remove()
-    }
     val rit = rings.iterator()
     while (rit.hasNext()) {
         val r = rit.next()
@@ -1529,6 +1595,12 @@ fun GameEngine.updateEffects(dt: Float) {
         p.y += p.vy * dt
         p.z += p.vz * dt
         if (p.life <= 0f) ptit.remove()
+    }
+    val tbit = teleportBeams.iterator()
+    while (tbit.hasNext()) {
+        val tb = tbit.next()
+        tb.life -= dt
+        if (tb.life <= 0f) tbit.remove()
     }
     val tit = texts.iterator()
     while (tit.hasNext()) {

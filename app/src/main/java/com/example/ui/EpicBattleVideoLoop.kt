@@ -1,23 +1,20 @@
 package com.example.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,497 +33,478 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import com.example.R
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.random.Random
 
 /**
- * Epic looping cinematic battle video backdrop featuring Nexi fighting mob swarms.
- * Combines high-resolution cinematic key art with real-time dynamic camera zoom/pan,
- * looping energy slash arcs, electrical lightning discharges, spark/ember particles,
- * and combat HUD accents.
+ * Live 60fps battle showcase backing the Start Menu (and fullscreen Live Arena view).
+ * Delegates simulation to [MenuBattleSim] and rich 2.5D drawing to [MenuBattleRenderer].
  */
 @Composable
 fun EpicBattleVideoLoop(
     modifier: Modifier = Modifier,
     isFullScreen: Boolean = false,
     onToggleFullScreen: (() -> Unit)? = null,
-    showControlsOverlay: Boolean = true
+    showControlsOverlay: Boolean = true,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "battle_video_loop")
+    val sim = remember { MenuBattleSim() }
+    val frameTick = remember { mutableLongStateOf(0L) }
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
 
-    // Cinematic camera motion (Ken Burns pan & dynamic zoom)
-    val cameraScale by infiniteTransition.animateFloat(
-        initialValue = 1.05f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "camera_zoom"
-    )
-
-    val cameraPanX by infiniteTransition.animateFloat(
-        initialValue = -16f,
-        targetValue = 16f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 11000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "camera_pan_x"
-    )
-
-    val cameraPanY by infiniteTransition.animateFloat(
-        initialValue = -10f,
-        targetValue = 12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "camera_pan_y"
-    )
-
-    // Lightning pulse / strike flash
-    val lightningFlash by infiniteTransition.animateFloat(
-        initialValue = 0f,
+    val inf = rememberInfiniteTransition(label = "live_battle_ui")
+    val recPulse by inf.animateFloat(
+        initialValue = 0.35f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "lightning_cycle"
+        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "rec_pulse",
     )
 
-    // Continuous blade slash arc cycle
-    val slashPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "slash_cycle"
-    )
-
-    // Particle drift phase
-    val particlePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "particle_phase"
-    )
-
-    // Shockwave ripple expansion
-    val shockwaveProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shockwave"
-    )
-
-    // Dynamic combat damage text pops
-    val damageNumbers = remember { mutableStateListOf<CombatPop>() }
-    LaunchedEffect(Unit) {
-        val samplePops = listOf(
-            "CRIT! 4,850",
-            "THUNDER SLICE",
-            "980",
-            "1,640",
-            "OVERCHARGE!",
-            "ELECTROCUTED",
-            "2,120",
-            "PARRY!"
-        )
-        var idx = 0
+    // 60fps simulation loop — writes frameTick read ONLY inside Canvas draw block (zero menu recomposition!)
+    LaunchedEffect(sim) {
+        var lastNanos = withFrameNanos { it }
         while (true) {
-            delay(1200)
-            if (damageNumbers.size > 4) {
-                damageNumbers.removeAt(0)
+            withFrameNanos { now ->
+                val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNanos = now
+                sim.step(dt)
+                frameTick.longValue++
             }
-            val text = samplePops[idx % samplePops.size]
-            idx++
-            damageNumbers.add(
-                CombatPop(
-                    id = Random.nextInt(),
-                    text = text,
-                    xRatio = Random.nextFloat() * 0.6f + 0.2f,
-                    yRatio = Random.nextFloat() * 0.45f + 0.25f,
-                    isCrit = text.contains("CRIT") || text.contains("THUNDER")
-                )
-            )
         }
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(Color(0xFF070913))
-            .testTag("epic_battle_video_loop")
+            .background(Color(0xFF060914))
+            .testTag("epic_battle_video_loop"),
     ) {
-        val widthPx = constraints.maxWidth.toFloat()
-        val heightPx = constraints.maxHeight.toFloat()
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick.longValue
 
-        // 1. High-Resolution Epic Keyframe Layer with smooth Ken Burns video effect
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = cameraScale
-                    scaleY = cameraScale
-                    translationX = cameraPanX
-                    translationY = cameraPanY
-                }
-        ) {
-            AsyncImage(
-                model = R.drawable.img_nexi_battle_loop,
-                contentDescription = "Epic battle video: Nexi slicing mob swarms",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        // 2. Real-time Animated VFX Canvas (Lightning branches, slashing plasma arcs, sparks, shockwaves)
-        Canvas(
-            modifier = Modifier.fillMaxSize()
-        ) {
             val w = size.width
             val h = size.height
+            val baseUnit = (size.minDimension / 11.2f).coerceIn(28f, 68f)
+            val unit = baseUnit * sim.camZoom
+            val ySquash = 0.74f
 
-            // (a) Shockwave expanding from Nexi's strike center
-            if (shockwaveProgress in 0.05f..0.95f) {
-                val center = Offset(w * 0.52f, h * 0.44f)
-                val maxRadius = w * 0.85f
-                val radius = shockwaveProgress * maxRadius
-                val alpha = (1f - shockwaveProgress) * 0.75f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x0000E5FF),
-                            Color(0x8000E5FF).copy(alpha = alpha),
-                            Color(0xFF80D8FF).copy(alpha = alpha * 0.5f),
-                            Color(0x0080D8FF)
-                        ),
-                        center = center,
-                        radius = radius + 20f
-                    ),
-                    center = center,
-                    radius = radius,
-                    style = Stroke(width = 6f * (1f - shockwaveProgress))
-                )
-            }
+            val shakeX = if (sim.shakeMag > 0.01f) sin(sim.worldTime * 88f) * unit * 0.16f * sim.shakeMag else 0f
+            val shakeY = if (sim.shakeMag > 0.01f) cos(sim.worldTime * 76f) * unit * 0.12f * sim.shakeMag else 0f
 
-            // (b) Lightning strike arcs along Nexi's blades
-            val flashAlpha = when {
-                lightningFlash in 0.88f..0.92f -> 0.9f
-                lightningFlash in 0.94f..0.98f -> 0.7f
-                lightningFlash in 0.45f..0.48f -> 0.6f
-                else -> 0.15f
-            }
+            val originX = w * 0.50f + shakeX
+            val originY = (if (isFullScreen) h * 0.52f else h * 0.40f) + shakeY
 
-            if (flashAlpha > 0.2f) {
-                // Full ambient flash tint
-                drawRect(
-                    color = Color(0xFF64FFDA).copy(alpha = flashAlpha * 0.18f),
-                    size = size
-                )
+            fun sx(wx: Float): Float = originX + (wx - sim.camX) * unit
+            fun sy(wz: Float): Float = originY + (wz - sim.camZ) * unit * ySquash
 
-                // Lightning branch 1: Top blade to upper right mob
-                val path1 = Path().apply {
-                    moveTo(w * 0.46f, h * 0.22f)
-                    lineTo(w * 0.54f, h * 0.20f)
-                    lineTo(w * 0.51f, h * 0.16f)
-                    lineTo(w * 0.62f, h * 0.13f)
-                    lineTo(w * 0.68f, h * 0.15f)
-                    lineTo(w * 0.76f, h * 0.10f)
-                }
-                drawPath(
-                    path = path1,
-                    color = Color(0xFFE0F7FA).copy(alpha = flashAlpha),
-                    style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-                )
-                drawPath(
-                    path = path1,
-                    color = Color(0xFF00E5FF).copy(alpha = flashAlpha * 0.8f),
-                    style = Stroke(width = 9f, cap = StrokeCap.Round)
-                )
-
-                // Lightning branch 2: Lower blade into ground mobs
-                val path2 = Path().apply {
-                    moveTo(w * 0.60f, h * 0.54f)
-                    lineTo(w * 0.52f, h * 0.64f)
-                    lineTo(w * 0.57f, h * 0.69f)
-                    lineTo(w * 0.45f, h * 0.76f)
-                    lineTo(w * 0.38f, h * 0.83f)
-                }
-                drawPath(
-                    path = path2,
-                    color = Color(0xFFE0F7FA).copy(alpha = flashAlpha),
-                    style = Stroke(width = 4f, cap = StrokeCap.Round)
-                )
-                drawPath(
-                    path = path2,
-                    color = Color(0xFF00E5FF).copy(alpha = flashAlpha * 0.7f),
-                    style = Stroke(width = 8f, cap = StrokeCap.Round)
-                )
-            }
-
-            // (c) Sweeping energy slash arcs across enemies
-            if (slashPhase in 0.15f..0.85f) {
-                val t = (slashPhase - 0.15f) / 0.7f
-                val arcStart = Offset(w * (0.20f + t * 0.55f), h * (0.68f - t * 0.32f))
-                val arcEnd = Offset(w * (0.35f + t * 0.55f), h * (0.50f - t * 0.28f))
-                val slashAlpha = (sin(t * PI.toFloat()) * 0.85f)
-
-                drawLine(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color(0x0000E5FF),
-                            Color(0xFF00E5FF).copy(alpha = slashAlpha),
-                            Color(0xFFFFFFFF).copy(alpha = slashAlpha),
-                            Color(0xFFE040FB).copy(alpha = slashAlpha * 0.7f),
-                            Color(0x00E040FB)
-                        ),
-                        start = arcStart,
-                        end = arcEnd
-                    ),
-                    start = arcStart,
-                    end = arcEnd,
-                    strokeWidth = 14f * (1f - t * 0.5f),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // (d) Rising glowing combat embers and sparks (deterministic loop)
-            val sparkCount = 36
-            for (i in 0 until sparkCount) {
-                val seed = i * 137.5f
-                val baseX = (seed % 100) / 100f * w
-                val driftX = sin(particlePhase + i) * 24f
-                val x = (baseX + driftX).coerceIn(0f, w)
-
-                val speed = 0.4f + (i % 5) * 0.15f
-                val loopY = (h - ((particlePhase * 180f * speed + i * 45f) % h))
-                val sparkAlpha = (sin((loopY / h) * PI.toFloat())).coerceIn(0f, 1f) * 0.8f
-
-                val isElectric = (i % 3 == 0)
-                val color = if (isElectric) {
-                    Color(0xFF00E5FF).copy(alpha = sparkAlpha)
-                } else {
-                    Color(0xFFFFAB40).copy(alpha = sparkAlpha)
-                }
-
-                drawCircle(
-                    color = color,
-                    radius = if (isElectric) 3.5f else 2.5f,
-                    center = Offset(x, loopY)
-                )
-            }
-
-            // (e) Cinematic letterboxing gradients (vignette top and bottom)
+            // 1. Deep obsidian sky-deck backdrop
             drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xD9060814),
-                        Color(0x66080A1A),
-                        Color(0x00000000),
-                        Color(0x00000000),
-                        Color(0x66080A1A),
-                        Color(0xF0050711)
-                    )
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF16244A), Color(0xFF0B1126), Color(0xFF050711)),
+                    center = Offset(w * 0.5f, originY),
+                    radius = size.maxDimension * 0.85f,
                 ),
-                size = size
+                size = size,
+            )
+
+            // 2. Sweeping diagonal nexus light shafts
+            val shaftFrac = ((sim.worldTime * 0.11f) % 1.5f) - 0.25f
+            val shaftX = shaftFrac * w
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF2CE8F5).copy(alpha = 0.08f),
+                        Color(0xFFFFC247).copy(alpha = 0.05f),
+                        Color.Transparent,
+                    ),
+                    start = Offset(shaftX - w * 0.22f, 0f),
+                    end = Offset(shaftX + w * 0.14f, h),
+                ),
+                size = size,
+            )
+
+            // 3. Reactive 2.5D Hex-Grid Arena Floor + Scorch Decals + Center Portal
+            drawHexArenaFloor(sim, unit, ySquash, originX, originY)
+            drawGroundDecals(sim, unit, ySquash, ::sx, ::sy)
+            drawCenterNexusPortal(sx(0f), sy(0f), unit, ySquash, sim.worldTime)
+
+            // 4. Distant parallax floating crystal shards
+            drawAmbientShards(sim, unit, ySquash, ::sx, ::sy)
+
+            // 5. Shockwave & Anticipation Target Rings
+            for (r in sim.rings) {
+                val p = (1f - (r.life / r.maxLife)).coerceIn(0f, 1f)
+                val rad = if (r.shrinking) r.maxR * unit * (1f - p * 0.82f) else r.maxR * unit * p
+                val alpha = if (r.shrinking) (0.28f + p * 0.65f) else (1f - p) * (1f - p) * 0.82f
+                drawOval(
+                    color = Color(r.colorHex).copy(alpha = alpha),
+                    topLeft = Offset(sx(r.x) - rad, sy(r.z) - rad * ySquash),
+                    size = Size(rad * 2f, rad * 2f * ySquash),
+                    style = Stroke(width = if (r.shrinking) 4.0f else (7.5f * (1f - p) + 1.5f).coerceAtLeast(1.5f)),
+                )
+            }
+
+            // 6. Footstep Dust Puffs
+            for (d in sim.dust) {
+                val ratio = (d.life / d.maxLife).coerceIn(0f, 1f)
+                val rad = d.radius * unit * (1.25f - ratio * 0.4f)
+                drawOval(
+                    color = Color(0xFF94A3B8).copy(alpha = ratio * 0.34f),
+                    topLeft = Offset(sx(d.x) - rad, sy(d.z) - rad * ySquash),
+                    size = Size(rad * 2f, rad * 2f * ySquash),
+                )
+            }
+
+            // 7. Floating XP / Gold Gems
+            for (g in sim.gems) {
+                val gx = sx(g.x)
+                val bob = sin(sim.worldTime * 5.2f + g.x * 1.4f) * unit * 0.08f
+                val gy = sy(g.z) - unit * 0.18f + bob
+                val col = Color(g.colorHex)
+                drawCircle(col.copy(alpha = 0.25f), unit * 0.24f, Offset(gx, gy))
+                val gemPath = Path().apply {
+                    val gr = unit * 0.14f
+                    moveTo(gx, gy - gr * 1.2f)
+                    lineTo(gx + gr * 0.85f, gy)
+                    lineTo(gx, gy + gr * 1.2f)
+                    lineTo(gx - gr * 0.85f, gy)
+                    close()
+                }
+                drawPath(gemPath, col)
+                drawPath(gemPath, Color.White.copy(alpha = 0.78f), style = Stroke(1.3f))
+            }
+
+            // 8. Dash Afterimage Ghosts
+            for (gh in sim.ghosts) {
+                val ratio = (gh.life / gh.maxLife).coerceIn(0f, 1f)
+                drawNexiGhost(sx(gh.x), sy(gh.z), unit, gh.facing, ratio * 0.44f, Color(gh.colorHex))
+            }
+
+            // 9. Depth-sorted Nexi & Enemies (+ sword-tip ribbon behind/over Nexi)
+            drawBladeTrailRibbon(sim, unit, ::sx, ::sy)
+            val heroZKey = sim.heroZ
+            val sortedEnemies = sim.enemies.sortedBy { it.z }
+            var heroDrawn = false
+            for (e in sortedEnemies) {
+                if (!heroDrawn && e.z >= heroZKey) {
+                    drawLiveNexi(sim, sx(sim.heroX), sy(sim.heroZ), unit, ySquash, ::sx, ::sy)
+                    heroDrawn = true
+                }
+                drawMenuEnemy(e, sx(e.x), sy(e.z), unit)
+            }
+            if (!heroDrawn) {
+                drawLiveNexi(sim, sx(sim.heroX), sy(sim.heroZ), unit, ySquash, ::sx, ::sy)
+            }
+
+            // 10. Thunder Slam Vertical Sky-Bolt Pillar
+            if (sim.slamPillarLife > 0f) {
+                val pRatio = (sim.slamPillarLife / 0.42f).coerceIn(0f, 1f)
+                val px = sx(sim.slamPillarX)
+                val py = sy(sim.slamPillarZ)
+                val beamW = unit * (1.8f * pRatio + 0.3f)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color(0xFF2CE8F5).copy(alpha = pRatio * 0.72f), Color.White.copy(alpha = pRatio * 0.95f), Color(0xFF2CE8F5).copy(alpha = pRatio * 0.72f), Color.Transparent),
+                        startX = px - beamW,
+                        endX = px + beamW,
+                    ),
+                    topLeft = Offset(px - beamW, 0f),
+                    size = Size(beamW * 2f, py + unit * 0.2f),
+                )
+            }
+
+            // 11. Curved Plasma Slash Crescents & 360° Whirlwind Finisher Ring
+            for (sl in sim.slashes) {
+                val p = (1f - (sl.life / sl.maxLife)).coerceIn(0f, 1f)
+                val alpha = sin(p * PI.toFloat()).coerceIn(0f, 1f)
+                val cx = sx(sl.x)
+                val cy = sy(sl.z) - unit * 0.35f
+                val rad = sl.radius * unit
+                val deg = sl.angle * 180f / PI.toFloat()
+                val col = Color(sl.colorHex)
+
+                if (sl.isFullRing) {
+                    drawOval(
+                        color = col.copy(alpha = alpha * 0.48f),
+                        topLeft = Offset(cx - rad, cy - rad * ySquash),
+                        size = Size(rad * 2f, rad * 2f * ySquash),
+                        style = Stroke(width = 24f * (1f - p * 0.35f)),
+                    )
+                    drawOval(
+                        color = Color.White.copy(alpha = alpha * 0.92f),
+                        topLeft = Offset(cx - rad * 0.97f, cy - rad * 0.97f * ySquash),
+                        size = Size(rad * 1.94f, rad * 1.94f * ySquash),
+                        style = Stroke(width = 7f * (1f - p * 0.4f)),
+                    )
+                } else {
+                    val startDeg = deg - 76f * sl.sweepDir
+                    val sweepDeg = 152f * sl.sweepDir
+                    drawArc(
+                        color = col.copy(alpha = alpha * 0.46f),
+                        startAngle = startDeg,
+                        sweepAngle = sweepDeg,
+                        useCenter = false,
+                        topLeft = Offset(cx - rad, cy - rad * ySquash),
+                        size = Size(rad * 2f, rad * 2f * ySquash),
+                        style = Stroke(width = (if (sl.isHeavy) 26f else 18f) * (1f - p * 0.4f), cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = Color.White.copy(alpha = alpha * 0.94f),
+                        startAngle = startDeg + 8f * sl.sweepDir,
+                        sweepAngle = sweepDeg * 0.85f,
+                        useCenter = false,
+                        topLeft = Offset(cx - rad * 0.98f, cy - rad * 0.98f * ySquash),
+                        size = Size(rad * 1.96f, rad * 1.96f * ySquash),
+                        style = Stroke(width = (if (sl.isHeavy) 8.5f else 6f) * (1f - p * 0.45f), cap = StrokeCap.Round),
+                    )
+                }
+            }
+
+            // 12. Branching Chain Lightning Bolts
+            for (b in sim.bolts) {
+                val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
+                val p1 = Offset(sx(b.x1), sy(b.z1) - unit * 0.4f)
+                val p2 = Offset(sx(b.x2), sy(b.z2) - unit * 0.4f)
+                val boltPath = Path().apply {
+                    moveTo(p1.x, p1.y)
+                    val steps = 5
+                    for (k in 1 until steps) {
+                        val frac = k.toFloat() / steps
+                        val jx = sin((b.seed + k * 13 + sim.worldTime * 42f).toDouble()).toFloat() * unit * 0.44f
+                        val jy = cos((b.seed + k * 9 + sim.worldTime * 38f).toDouble()).toFloat() * unit * 0.30f
+                        lineTo(p1.x + (p2.x - p1.x) * frac + jx, p1.y + (p2.y - p1.y) * frac + jy)
+                    }
+                    lineTo(p2.x, p2.y)
+                }
+                drawPath(boltPath, Color(b.colorHex).copy(alpha = alpha * 0.86f), style = Stroke(9.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(boltPath, Color.White.copy(alpha = alpha), style = Stroke(3.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+
+            // 13. Enemy Plasma Projectiles with Comet Tails
+            for (pr in sim.projectiles) {
+                val px = sx(pr.x)
+                val py = sy(pr.z) - unit * 0.32f
+                val col = Color(pr.colorHex)
+                drawLine(col.copy(alpha = 0.45f), Offset(px - pr.vx * unit * 0.08f, py - pr.vz * unit * 0.06f), Offset(px, py), unit * 0.22f, StrokeCap.Round)
+                drawCircle(col.copy(alpha = 0.28f), unit * 0.34f, Offset(px, py))
+                drawCircle(col, unit * 0.16f, Offset(px, py))
+                drawCircle(Color.White, unit * 0.08f, Offset(px, py))
+            }
+
+            // 14. Spark Velocity Streaks & Impact Particles
+            for (pt in sim.particles) {
+                val alpha = (pt.life / pt.maxLife).coerceIn(0f, 1f)
+                val px = sx(pt.x)
+                val py = sy(pt.z) - unit * 0.25f * alpha
+                val col = Color(pt.colorHex).copy(alpha = alpha)
+                if (pt.isStreak) {
+                    drawLine(
+                        color = col,
+                        start = Offset(px - pt.vx * unit * 0.055f, py - pt.vz * unit * 0.042f),
+                        end = Offset(px, py),
+                        strokeWidth = pt.size * 0.72f,
+                        cap = StrokeCap.Round,
+                    )
+                } else {
+                    drawCircle(col, pt.size * (0.4f + alpha * 0.6f), Offset(px, py))
+                }
+            }
+
+            // 15. White Diamond Impact Starbursts on Crits
+            for (sp in sim.sparks) {
+                val ratio = (sp.life / sp.maxLife).coerceIn(0f, 1f)
+                drawImpactStarburst(sx(sp.x), sy(sp.z) - unit * 0.4f, unit * (0.95f - ratio * 0.3f), Color(sp.colorHex), ratio)
+            }
+
+            // 16. Floating Combat Damage & Ability Callouts with Crisp Drop Shadow
+            val textShadow = Shadow(color = Color(0xCC04060F), offset = Offset(1.5f, 2f), blurRadius = 4f)
+            for (pop in sim.pops) {
+                val ratio = (pop.life / pop.maxLife).coerceIn(0f, 1f)
+                val progress = 1f - ratio
+                val alpha = (when {
+                    progress < 0.14f -> progress / 0.14f
+                    ratio < 0.32f -> ratio / 0.32f
+                    else -> 1f
+                }) * (if (isFullScreen) 0.98f else 0.84f)
+                val popScale = when {
+                    progress < 0.12f -> 0.65f + (progress / 0.12f) * 0.52f
+                    progress < 0.24f -> 1.17f - ((progress - 0.12f) / 0.12f) * 0.17f
+                    else -> 1f
+                }
+                val basePx = (if (pop.isCrit) unit * 0.31f else unit * 0.24f).coerceIn(13f, 24f)
+                val fontSp = with(density) { basePx.toSp() }
+                val layout = textMeasurer.measure(
+                    text = pop.text,
+                    style = TextStyle(
+                        color = Color(pop.colorHex),
+                        fontSize = fontSp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.SansSerif,
+                        shadow = textShadow,
+                    ),
+                )
+                val px = sx(pop.x)
+                val py = sy(pop.z) - unit * (0.95f + progress * 1.18f)
+                withTransform({ scale(popScale, popScale, pivot = Offset(px, py)) }) {
+                    drawText(layout, topLeft = Offset(px - layout.size.width / 2f, py - layout.size.height / 2f), alpha = alpha)
+                }
+            }
+
+            // 17. Radial Anime Speed Lines on Dashes, Whirlwinds & Thunder Slams
+            drawSpeedLines(sim.speedLineAlpha, sim.worldTime)
+
+            // 18. Impact Screen Flash Pulse
+            if (sim.flashAlpha > 0.01f) {
+                drawRect(Color(0xFF9DF2FF).copy(alpha = sim.flashAlpha), size = size)
+            }
+
+            // 19. Soft vignette keeping foreground UI crisp
+            drawRect(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.40f to Color.Transparent,
+                        1.0f to Color(0xFF04060F).copy(alpha = if (isFullScreen) 0.42f else 0.54f),
+                    ),
+                    center = Offset(w * 0.5f, originY),
+                    radius = size.maxDimension * 0.78f,
+                ),
+                size = size,
             )
         }
 
-        // 3. Floating Combat Damage Numbers popping over mob battles
-        damageNumbers.forEach { pop ->
-            val popAlpha = 0.95f
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = (widthPx * pop.xRatio).dp / 2.7f,
-                        top = (heightPx * pop.yRatio).dp / 2.7f
-                    )
-            ) {
-                Text(
-                    text = pop.text,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = if (pop.isCrit) 13.sp else 11.sp,
-                        color = if (pop.isCrit) Color(0xFFFFD54F) else Color(0xFF00E5FF)
-                    ),
-                    modifier = Modifier
-                        .background(
-                            Color.Black.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(4.dp)
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (pop.isCrit) Color(0xFFFFC107).copy(alpha = 0.7f) else Color(0xFF00E5FF).copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(4.dp)
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
-
-        // 4. Sleek Cinematic Video Live Badge Overlay
+        // Fullscreen Cinematic Controls Overlay
         if (showControlsOverlay) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 16.dp, start = 16.dp)
-                    .background(
-                        Color.Black.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(20.dp)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = Color(0xFF00E5FF).copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(20.dp)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(top = 18.dp, start = 16.dp)
+                    .background(Color(0xFF070A16).copy(alpha = 0.72f), RoundedCornerShape(20.dp))
+                    .border(1.dp, Color(0xFF2CE8F5).copy(alpha = 0.48f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Pulsing red recording dot
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(Color(0xFFFF1744), shape = CircleShape)
+                        .graphicsLayer { alpha = recPulse }
+                        .background(Color(0xFFFF1744), CircleShape),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(Modifier.width(7.dp))
                 Text(
-                    text = "BATTLE CINEMATIC // LOOP",
+                    text = "LIVE ARENA // NEXI",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         letterSpacing = 1.2.sp,
-                        color = Color.White
-                    )
+                        color = Color.White,
+                    ),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Default.ElectricBolt,
-                    contentDescription = null,
-                    tint = Color(0xFF00E5FF),
-                    modifier = Modifier.size(13.dp)
-                )
+                Spacer(Modifier.width(5.dp))
+                Icon(Icons.Default.ElectricBolt, null, tint = Color(0xFF2CE8F5), modifier = Modifier.size(13.dp))
             }
 
-            // Fullscreen toggle button in top right
             if (onToggleFullScreen != null) {
                 IconButton(
                     onClick = onToggleFullScreen,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 10.dp, end = 12.dp)
-                        .size(48.dp)
-                        .testTag("toggle_video_fullscreen")
+                        .testTag("toggle_video_fullscreen"),
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.6f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f)),
-                        modifier = Modifier.size(36.dp)
+                        color = Color(0xFF070A16).copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color(0xFF2CE8F5).copy(alpha = 0.55f)),
+                        modifier = Modifier.size(38.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                                 contentDescription = if (isFullScreen) "Exit Fullscreen Battle" else "Fullscreen Battle Video",
-                                tint = Color(0xFF00E5FF),
-                                modifier = Modifier.size(20.dp)
+                                tint = Color(0xFF2CE8F5),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
                 }
             }
 
-            // Bottom Subtitle bar in Fullscreen mode
             if (isFullScreen) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 32.dp, start = 20.dp, end = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         text = "NEXI // THE THUNDERBLADE",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 2.sp,
-                            color = Color(0xFF00E5FF)
-                        )
+                            letterSpacing = 2.4.sp,
+                            color = Color(0xFF2CE8F5),
+                        ),
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "HOLDING THE COLOSSEUM GATES AGAINST THE VOID SWARM",
+                        text = "3-HIT COMBOS • THUNDER SLAMS • ENDLESS SWARM",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.sp,
                             letterSpacing = 1.sp,
-                            color = Color.White.copy(alpha = 0.8f)
-                        )
+                            color = Color.White.copy(alpha = 0.82f),
+                        ),
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF00E5FF).copy(alpha = 0.2f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF)),
-                        modifier = Modifier
-                            .clickable { onToggleFullScreen?.invoke() }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                        onClick = { onToggleFullScreen?.invoke() },
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color(0xFF2CE8F5).copy(alpha = 0.20f),
+                        border = BorderStroke(1.2.dp, Color(0xFF2CE8F5)),
+                        modifier = Modifier.height(48.dp),
                     ) {
-                        Text(
-                            text = "TAP TO RETURN TO MENU",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            ),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 24.dp)) {
+                            Text(
+                                text = "TAP TO RETURN TO MENU",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
-
-private data class CombatPop(
-    val id: Int,
-    val text: String,
-    val xRatio: Float,
-    val yRatio: Float,
-    val isCrit: Boolean
-)

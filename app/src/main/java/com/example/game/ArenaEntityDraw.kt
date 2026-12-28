@@ -55,12 +55,40 @@ internal fun DrawScope.drawHero(
     val idleBreath = sin(engine.worldTime * 3.8f) * u * 0.035f * (1f - moveBlend)
     val atkLungeX = sin(engine.playerAttackAngle) * atkWave * u * 0.28f
     val atkLungeY = cos(engine.playerAttackAngle) * atkWave * u * 0.16f
-    val drawX = cx + atkLungeX
-    val drawY = cy - u * 0.40f - jumpOffset - runHop - slamLift + idleBreath + atkLungeY
 
-    // 2.5D directional SE ground contact shadow (shrinks & offsets gently with jump/slam elevation)
-    val elev = (engine.jumpY + slam * 0.5f).coerceAtLeast(0f)
-    val shadowScale = (1f - elev * 0.18f).coerceIn(0.45f, 1f)
+    // 2.5D Teleportation animation: smooth vertical lift, shimmer wobble & beam stretch for longer warp-out / warp-in
+    val tpPhase = engine.tpAnimPhase
+    val tpRatio = if (tpPhase != 0 && engine.tpAnimDuration > 0.001f) {
+        (1f - (engine.tpAnimTimer / engine.tpAnimDuration).coerceIn(0f, 1f))
+    } else 0f
+    val tpEaseOut = tpRatio * tpRatio * (3f - 2f * tpRatio)
+    val tpLift = when (tpPhase) {
+        1 -> (tpRatio * tpRatio * tpRatio) * u * 3.1f + sin(tpRatio * PI.toFloat()) * u * 0.35f
+        2 -> (1f - tpEaseOut) * (1f - tpEaseOut) * u * 2.7f
+        else -> 0f
+    }
+    val tpScaleX = when (tpPhase) {
+        1 -> (1f - tpRatio * tpRatio * 0.84f).coerceAtLeast(0.14f)
+        2 -> (0.18f + tpEaseOut * 0.82f).coerceAtMost(1f)
+        else -> 1f
+    }
+    val tpScaleY = when (tpPhase) {
+        1 -> 1f + tpRatio * tpRatio * 1.55f
+        2 -> 1f + (1f - tpEaseOut) * 1.25f
+        else -> 1f
+    }
+    val tpWobbleDeg = when (tpPhase) {
+        1 -> sin(tpRatio * PI.toFloat() * 5f) * 10f * tpRatio
+        2 -> sin((1f - tpRatio) * PI.toFloat() * 4f) * 8f * (1f - tpRatio)
+        else -> 0f
+    }
+
+    val drawX = cx + atkLungeX
+    val drawY = cy - u * 0.40f - jumpOffset - runHop - slamLift - tpLift + idleBreath + atkLungeY
+
+    // 2.5D directional SE ground contact shadow (shrinks & offsets gently with jump/slam/teleport elevation)
+    val elev = (engine.jumpY + slam * 0.5f + tpLift / u).coerceAtLeast(0f)
+    val shadowScale = (1f - elev * 0.18f).coerceIn(0.32f, 1f)
     val shadowShiftX = u * (0.08f + elev * 0.14f)
     val shadowShiftY = u * (0.06f + elev * 0.08f)
     drawOval(
@@ -86,47 +114,125 @@ internal fun DrawScope.drawHero(
         )
     }
 
-    val hurting = engine.hurtTimer > 0f && engine.dashTimer <= 0f
-    val flashWhite = hurting && ((engine.worldTime * 18f).toInt() % 2 == 0)
+    val hurting = engine.hurtTimer > 0f && engine.dashTimer <= 0f && tpPhase == 0
+    val tpGlowFlash = tpPhase != 0 && ((tpPhase == 1 && tpRatio > 0.38f) || (tpPhase == 2 && tpRatio < 0.52f))
+    val flashWhite = tpGlowFlash || (hurting && ((engine.worldTime * 18f).toInt() % 2 == 0))
 
     val facingX = sin(engine.playerFacing)
-    val bodyColor = if (flashWhite) Color.White else Color(h.bodyColor)
-    val shadeColor = if (flashWhite) Color(0xFFE2E8F0) else Color(h.shadeColor)
+    val tpTint = Color(engine.tpAnimColorHex)
+    val bodyColor = if (tpGlowFlash) tpTint.tint(0.55f) else if (flashWhite) Color.White else Color(h.bodyColor)
+    val shadeColor = if (tpGlowFlash) tpTint else if (flashWhite) Color(0xFFE2E8F0) else Color(h.shadeColor)
     val highlightColor = if (flashWhite) Color.White else bodyColor.tint(0.38f)
     val accentColor = Color(h.accentColor)
 
-    // Animated boots with active stride lift when moving
-    val legSwing = sin(engine.walkPhase) * u * (0.04f + 0.28f * moveBlend)
-    val leftLift = (-cos(engine.walkPhase)).coerceAtLeast(0f) * u * 0.14f * moveBlend
-    val rightLift = (cos(engine.walkPhase)).coerceAtLeast(0f) * u * 0.14f * moveBlend
-    drawOval(shadeColor.shade(0.75f), Offset(drawX - u * 0.44f + legSwing, drawY + u * 0.34f - leftLift), Size(u * 0.38f, u * 0.24f))
-    drawOval(Ink, Offset(drawX - u * 0.44f + legSwing, drawY + u * 0.34f - leftLift), Size(u * 0.38f, u * 0.24f), style = Stroke(2.2f))
-    drawOval(shadeColor.shade(0.75f), Offset(drawX + u * 0.06f - legSwing, drawY + u * 0.34f - rightLift), Size(u * 0.38f, u * 0.24f))
-    drawOval(Ink, Offset(drawX + u * 0.06f - legSwing, drawY + u * 0.34f - rightLift), Size(u * 0.38f, u * 0.24f), style = Stroke(2.2f))
+    // Ground-projected rotating magic rune circle during casting / ability
+    drawHeroGroundAbilityCircle(
+        cx = drawX,
+        groundY = cy,
+        u = u,
+        worldTime = engine.worldTime,
+        slam = slam,
+        cast = engine.heroCastAnim.coerceIn(0f, 1f),
+        color = Color(h.abilityColorHex),
+    )
 
-    // Swinging + punching gloved hands
-    val handSwing = cos(engine.walkPhase) * u * (0.03f + 0.16f * moveBlend)
-    val atkSide = if (sin(engine.playerAttackAngle) >= 0f) 1f else -1f
-    val punchDx = sin(engine.playerAttackAngle) * atkWave * u * 0.38f
-    val punchDy = cos(engine.playerAttackAngle) * atkWave * u * 0.22f
-    val leftHandOff = if (atkSide < 0f) Offset(punchDx, punchDy) else Offset.Zero
-    val rightHandOff = if (atkSide >= 0f) Offset(punchDx, punchDy) else Offset.Zero
-    drawCircle(shadeColor, radius = u * 0.17f, center = Offset(drawX - u * 0.70f, drawY + u * 0.10f + handSwing) + leftHandOff)
-    drawCircle(Ink, radius = u * 0.17f, center = Offset(drawX - u * 0.70f, drawY + u * 0.10f + handSwing) + leftHandOff, style = Stroke(2.2f))
-    drawCircle(shadeColor, radius = u * 0.17f, center = Offset(drawX + u * 0.70f, drawY + u * 0.10f - handSwing) + rightHandOff)
-    drawCircle(Ink, radius = u * 0.17f, center = Offset(drawX + u * 0.70f, drawY + u * 0.10f - handSwing) + rightHandOff, style = Stroke(2.2f))
+    // Full-silhouette 3-ghost dash trail & wind streaks
+    if (tpScaleX > 0.25f) {
+        drawHeroDashTrail(engine, cx, drawY - u * 0.42f, u)
+    }
 
-    // Dynamic body lean + squash-and-stretch during sprint, attack, and slam
-    val leanDeg = facingX * 8f * moveBlend + sin(engine.playerAttackAngle) * atkWave * 12f
-    val stretchY = 1f + moveBlend * sin(engine.walkPhase * 2f) * 0.055f + slam * 0.12f - atkWave * 0.06f
-    val stretchX = (1f / stretchY).coerceIn(0.88f, 1.14f)
+    val torsoY = drawY - u * 0.30f
+    val pose = computeHeroRigPose(engine, drawX, torsoY, u, facingX)
+    val pantColor = shadeColor.shade(0.86f)
+    val bootColor = shadeColor.shade(0.55f)
+    val gloveColor = if (flashWhite) Color.White else bodyColor.tint(0.18f)
+    val actionGlow = engine.heroAction != HeroAction.NONE && (atk > 0.25f || engine.heroCastAnim > 0.25f || slam > 0.15f)
+    val actionGlowColor = if (engine.heroAction == HeroAction.ABILITY) Color(h.abilityColorHex) else Color(engine.heroActionAccentHex)
+
+    // Back-layer arms (behind torso & head for crisp 2.5D depth)
+    if (tpScaleX > 0.25f) {
+        if (!pose.leftArmInFront) {
+            drawArticulatedArm(pose.leftShoulder, pose.leftElbow, pose.leftHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
+        }
+        if (!pose.rightArmInFront) {
+            drawArticulatedArm(pose.rightShoulder, pose.rightElbow, pose.rightHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
+        }
+
+        // Articulated 2-segment legs & angled boots
+        drawArticulatedLeg(pose.leftHip, pose.leftKnee, pose.leftFoot, pose.footPitchLeft, u, pantColor, bootColor, accentColor)
+        drawArticulatedLeg(pose.rightHip, pose.rightKnee, pose.rightFoot, pose.footPitchRight, u, pantColor, bootColor, accentColor)
+    }
+
+    // Dynamic body lean + squash-and-stretch during sprint, attack, shoot recoil, slam, and teleportation
+    val leanDeg = pose.torsoLeanDeg + tpWobbleDeg
+    val stretchY = (1f + moveBlend * sin(engine.walkPhase * 2f) * 0.05f + slam * 0.12f - atkWave * 0.05f) * tpScaleY
+    val stretchX = ((1f / (1f + moveBlend * sin(engine.walkPhase * 2f) * 0.05f + slam * 0.12f - atkWave * 0.05f)).coerceIn(0.88f, 1.14f)) * tpScaleX
 
     withTransform({
-        rotate(leanDeg, Offset(drawX, drawY))
-        scale(stretchX, stretchY, Offset(drawX, drawY))
+        rotate(leanDeg, Offset(drawX, torsoY))
+        scale(stretchX, stretchY, Offset(drawX, torsoY))
     }) {
-        val cx = drawX
-        when (h.avatarStyle) {
+        // Stylized armored / robed torso & belt shared seamlessly across all 26 heroes
+        if (tpScaleX > 0.25f) {
+            drawHeroTorso(h, drawX, torsoY, u, bodyColor, shadeColor, accentColor)
+        }
+
+        // Position bespoke hero head cleanly atop torso shoulders
+        withTransform({ translate(pose.headShiftX, -u * 0.56f + pose.headShiftY) }) {
+            val cx = drawX
+            when (h.avatarStyle) {
+        "nexi" -> {
+            val tailDir = if (facingX >= 0f) -1f else 1f
+            val scarfFlutter = sin(engine.worldTime * (10f + moveBlend * 11f)) * u * (0.08f + moveBlend * 0.09f)
+            val scarfPath = Path().apply {
+                moveTo(cx + tailDir * u * 0.25f, drawY + u * 0.02f)
+                quadraticTo(
+                    cx + tailDir * u * 0.85f,
+                    drawY - u * 0.08f + scarfFlutter,
+                    cx + tailDir * u * 1.18f,
+                    drawY + u * 0.14f - scarfFlutter * 0.7f,
+                )
+            }
+            drawPath(scarfPath, accentColor.copy(alpha = 0.86f), style = Stroke(u * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(scarfPath, Color(0xFFFFD166).copy(alpha = 0.90f), style = Stroke(u * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+            val cloak = Path().apply {
+                moveTo(cx - u * 0.56f, drawY - u * 0.42f)
+                lineTo(cx + u * 0.56f, drawY - u * 0.42f)
+                lineTo(cx + u * 0.68f, drawY + u * 0.36f)
+                lineTo(cx - u * 0.68f, drawY + u * 0.36f)
+                close()
+            }
+            drawPath(cloak, Color(0xFF111B36))
+            drawPath(cloak, accentColor.copy(alpha = 0.75f), style = Stroke(2.2f))
+
+            val hoodBrush = Brush.verticalGradient(
+                listOf(Color(0xFF334982), Color(0xFF111A36)),
+                drawY - u * 0.80f,
+                drawY + u * 0.18f,
+            )
+            drawRoundRect(hoodBrush, Offset(cx - u * 0.54f, drawY - u * 0.76f), Size(u * 1.08f, u * 0.94f), CornerRadius(u * 0.38f))
+            drawRoundRect(accentColor, Offset(cx - u * 0.54f, drawY - u * 0.76f), Size(u * 1.08f, u * 0.94f), CornerRadius(u * 0.38f), style = Stroke(2.4f))
+
+            val finL = Path().apply {
+                moveTo(cx - u * 0.42f, drawY - u * 0.66f)
+                lineTo(cx - u * 0.70f, drawY - u * 1.16f)
+                lineTo(cx - u * 0.12f, drawY - u * 0.74f)
+                close()
+            }
+            val finR = Path().apply {
+                moveTo(cx + u * 0.42f, drawY - u * 0.66f)
+                lineTo(cx + u * 0.70f, drawY - u * 1.16f)
+                lineTo(cx + u * 0.12f, drawY - u * 0.74f)
+                close()
+            }
+            drawPath(finL, Color(0xFFFFC247)); drawPath(finL, Ink, style = Stroke(1.9f))
+            drawPath(finR, Color(0xFFFFC247)); drawPath(finR, Ink, style = Stroke(1.9f))
+
+            // Dark cyber visor behind luminous cyan eyes
+            drawRoundRect(Color(0xFF070C1A), Offset(cx - u * 0.42f, drawY - u * 0.42f), Size(u * 0.84f, u * 0.34f), CornerRadius(u * 0.12f))
+        }
+
         "spud" -> {
             val tailFlutter = sin(engine.worldTime * (10f + moveBlend * 10f)) * u * (0.06f + moveBlend * 0.07f)
             val tailDir = if (facingX >= 0f) -1f else 1f
@@ -421,7 +527,7 @@ internal fun DrawScope.drawHero(
     val eyeShift = facingX * u * 0.13f
     val eyeY = drawY - u * 0.22f
     when (h.avatarStyle) {
-        "hood", "horned" -> {
+        "hood", "horned", "nexi" -> {
             val ec = Color(h.accentColor)
             drawCircle(ec.copy(alpha = 0.38f), radius = u * 0.16f, center = Offset(cx - u * 0.18f + eyeShift, eyeY))
             drawCircle(ec.copy(alpha = 0.38f), radius = u * 0.16f, center = Offset(cx + u * 0.18f + eyeShift, eyeY))
@@ -441,71 +547,40 @@ internal fun DrawScope.drawHero(
             drawCircle(Color.White, radius = u * 0.045f, center = Offset(cx + u * 0.16f + eyeShift, eyeY - u * 0.03f))
         }
     }
+        } // end head translate transform
     } // end torso squash/lean transform
 
-    // Player Attack Slash / Cast Arc Flash & Slam Aura
-    if (atk > 0.12f) {
-        val atkDeg = (engine.playerAttackAngle * 180f / PI.toFloat()) - 90f
-        withTransform({ rotate(atkDeg, Offset(drawX, drawY - u * 0.1f)) }) {
-            drawArc(
-                color = Color(h.abilityColorHex).copy(alpha = atk * 0.72f),
-                startAngle = -135f,
-                sweepAngle = 90f,
-                useCenter = false,
-                topLeft = Offset(drawX - u * 1.48f, drawY - u * 1.58f),
-                size = Size(u * 2.96f, u * 2.96f),
-                style = Stroke(width = (u * 0.16f * atk).coerceAtLeast(3f), cap = StrokeCap.Round),
-            )
+    // Front-layer articulated arms & gloved hands (punching, swinging, aiming, casting!)
+    if (tpScaleX > 0.25f) {
+        if (pose.leftArmInFront) {
+            drawArticulatedArm(pose.leftShoulder, pose.leftElbow, pose.leftHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
+        }
+        if (pose.rightArmInFront) {
+            drawArticulatedArm(pose.rightShoulder, pose.rightElbow, pose.rightHand, u, bodyColor, gloveColor, accentColor, actionGlow, actionGlowColor)
         }
     }
-    if (slam > 0.05f) {
-        drawCircle(
-            color = Color(h.abilityColorHex).copy(alpha = slam * 0.55f),
-            radius = u * (1.2f + (1f - slam) * 0.9f),
-            center = Offset(drawX, drawY - u * 0.15f),
-            style = Stroke(width = 4.5f),
-        )
-    }
 
-    // Active dash afterimage ghosts & shock ring
-    if (engine.dashTimer > 0f) {
-        val backX = -engine.dashDirX * u * 0.85f
-        val backY = -engine.dashDirZ * u * 0.60f
-        drawCircle(
-            color = ShieldCyan.copy(alpha = 0.22f),
-            radius = u * 0.64f,
-            center = Offset(cx + backX * 1.8f, drawY - u * 0.16f + backY * 1.8f),
-        )
-        drawCircle(
-            color = ShieldCyan.copy(alpha = 0.36f),
-            radius = u * 0.72f,
-            center = Offset(cx + backX * 0.9f, drawY - u * 0.16f + backY * 0.9f),
-        )
-        drawCircle(
-            color = ShieldCyan.copy(alpha = 0.72f),
-            radius = u * 0.96f,
-            center = Offset(cx, drawY - u * 0.16f),
-            style = Stroke(width = 4.2f),
-        )
-    }
+    // Action VFX: tapered melee slash, shooting muzzle flash, cast hand orbs, ability sky-pillar
+    drawHeroActionVfx(engine, pose, drawX, drawY - u * 0.34f, cy, u)
 
     // Glowing Bubble Shield
     if (engine.shield > 0) {
         val pulse = 1f + sin(engine.worldTime * 5f) * 0.06f
-        val r = u * 1.02f * pulse
+        val r = u * 1.18f * pulse
+        val shieldCenter = Offset(drawX, drawY - u * 0.42f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(Color.Transparent, ShieldCyan.copy(alpha = 0.18f), ShieldCyan.copy(alpha = 0.58f)),
-                center = Offset(drawX, drawY - u * 0.15f),
+                center = shieldCenter,
                 radius = r,
             ),
             radius = r,
-            center = Offset(drawX, drawY - u * 0.15f),
+            center = shieldCenter,
         )
         drawCircle(
             color = ShieldCyan.copy(alpha = 0.88f),
             radius = r,
-            center = Offset(drawX, drawY - u * 0.15f),
+            center = shieldCenter,
             style = Stroke(width = 2.8f),
         )
     }
@@ -834,11 +909,12 @@ internal fun DrawScope.drawEnemyEntity(
     val scaleMul = if (e.isElite && !e.isBoss) 1.24f else 1f
     val r = e.def.radius * u * scaleMul
     val atkWave = sin(e.attackAnim * PI.toFloat())
+    val climbLiftPx = e.climbY * u * 0.94f
     val moveHop = abs(sin(e.walkPhase)) * u * 0.13f * e.moveRatio.coerceAtMost(1.2f)
     val lungeX = sin(e.facing) * atkWave * r * 0.45f
     val lungeY = cos(e.facing) * atkWave * r * 0.28f
     val drawSx = sx + lungeX
-    val drawSy = sy + lungeY
+    val drawSy = sy + lungeY - climbLiftPx
     val y = drawSy - r * 0.58f - moveHop
     val base = if (e.flash > 0f) Color.White else Color(e.def.bodyHex)
     val dark = if (e.flash > 0f) Color(0xFFE2E8F0) else base.shade(0.62f)
@@ -881,22 +957,23 @@ internal fun DrawScope.drawEnemyEntity(
         )
     }
 
-    // Foreshortened directional SE 2.5D ground contact shadow
+    // Foreshortened directional SE 2.5D contact shadow (sits on ground or on top of climbed wall)
     val hopShrink = (1f - moveHop / (u * 0.9f)).coerceIn(0.72f, 1f)
     drawOval(
-        color = Color(0xFF060A1B).copy(alpha = 0.36f * hopShrink),
+        color = Color(0xFF060A1B).copy(alpha = if (e.isClimbing) 0.46f else 0.36f * hopShrink),
         topLeft = Offset(drawSx - r * 0.94f * hopShrink + r * 0.14f, drawSy - r * 0.14f + r * 0.06f),
         size = Size(r * 1.92f * hopShrink, r * 0.48f * hopShrink),
     )
 
-    // Dynamic lean & squash-stretch for running and attacking
+    // Dynamic lean, climbing scramble wobble, & squash-stretch for running, climbing, and attacking
     val moveLean = sin(e.facing) * 7f * e.moveRatio.coerceAtMost(1.1f)
+    val climbWobble = if (e.isClimbing) sin(e.walkPhase * 1.4f) * 9.5f else 0f
     val atkLean = sin(e.facing) * atkWave * 14f
-    val stretchY = 1f - e.windupAnim * 0.14f + atkWave * 0.12f + e.moveRatio * sin(e.walkPhase * 2f) * 0.05f
+    val stretchY = 1f - e.windupAnim * 0.14f + atkWave * 0.12f + e.moveRatio * sin(e.walkPhase * 2f) * 0.05f + if (e.isClimbing) 0.06f else 0f
     val stretchX = (1f / stretchY).coerceIn(0.86f, 1.18f)
 
     withTransform({
-        rotate(moveLean + atkLean, Offset(drawSx, y))
+        rotate(moveLean + atkLean + climbWobble, Offset(drawSx, y))
         scale(stretchX, stretchY, Offset(drawSx, y))
     }) {
         drawDetailedMobBody(e, drawSx, drawSy, y, r, base, dark, light, worldTime)

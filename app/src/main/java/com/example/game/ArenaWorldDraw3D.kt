@@ -78,12 +78,22 @@ internal fun DrawScope.drawExtrudedWall25D(
     u: Float,
     uz: Float,
     ps: Float,
+    theme: FloorTheme = PlaygroundWorld.floorTheme(1),
 ) {
     val ww = w.w * u
     val wd = w.d * uz
     val wallH = WALL_HEIGHT_U * u
     val sideDepth = (u * 0.22f).coerceAtMost(ww * 0.20f)
     val corner = (u * 0.08f).coerceAtMost(ww * 0.22f)
+
+    val topHi = Color(theme.wallTopHiHex)
+    val topLo = Color(theme.wallTopLoHex)
+    val frontHi = Color(theme.wallFrontHiHex)
+    val frontLo = Color(theme.wallFrontLoHex)
+    val trimCol = Color(theme.wallTrimHex)
+    val rightHi = frontHi.mulShade(0.68f)
+    val rightLo = frontLo.mulShade(0.62f)
+    val specularCol = topHi.blendToward(Color.White, 0.42f)
 
     // 1. Subtle floor ambient occlusion collar hugging the wall base
     drawRoundRect(
@@ -93,7 +103,7 @@ internal fun DrawScope.drawExtrudedWall25D(
         cornerRadius = CornerRadius(u * 0.14f),
     )
 
-    // 2. Right oblique 3D shaded side face (connecting top-right & bottom-right corners)
+    // 2. Right oblique 3D shaded side face
     val rightFace = Path().apply {
         moveTo(left + ww, top - wallH)
         lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
@@ -104,16 +114,16 @@ internal fun DrawScope.drawExtrudedWall25D(
     drawPath(
         rightFace,
         brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF21284B), Color(0xFF131830)),
+            colors = listOf(rightHi, rightLo),
             startY = top - wallH,
             endY = top + wd,
         ),
     )
 
-    // 3. Front vertical stone-slate facade (with recessed masonry seams + lower AO plinth)
+    // 3. Front vertical themed masonry facade
     drawRect(
         brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF394575), Color(0xFF263056), Color(0xFF1B2240)),
+            colors = listOf(frontHi, frontHi.blendToward(frontLo, 0.52f), frontLo),
             startY = top + wd - wallH,
             endY = top + wd,
         ),
@@ -121,10 +131,10 @@ internal fun DrawScope.drawExtrudedWall25D(
         size = Size(ww, wallH),
     )
 
-    // Stone courses / subtle horizontal mortar line + vertical block seams
+    // Stone courses / horizontal mortar line + vertical block seams
     val courseY = top + wd - wallH * 0.50f
     drawLine(
-        color = Color(0xFF141A33).copy(alpha = 0.34f),
+        color = frontLo.mulShade(0.55f).copy(alpha = 0.42f),
         start = Offset(left + 2f * ps, courseY),
         end = Offset(left + ww - 2f * ps, courseY),
         strokeWidth = 1.1f * ps,
@@ -132,15 +142,14 @@ internal fun DrawScope.drawExtrudedWall25D(
     val segW = u * 2.6f
     var px = left + segW
     while (px < left + ww - u * 0.35f) {
-        // Subtle 3D buttress highlight + recessed dark groove
         drawLine(
-            color = Color(0xFF121730).copy(alpha = 0.60f),
+            color = frontLo.mulShade(0.45f).copy(alpha = 0.60f),
             start = Offset(px, top + wd - wallH + u * 0.08f),
             end = Offset(px, top + wd - u * 0.14f),
             strokeWidth = 1.5f * ps,
         )
         drawLine(
-            color = Color(0xFF6B7EB8).copy(alpha = 0.18f),
+            color = topHi.copy(alpha = 0.22f),
             start = Offset(px + 1.4f * ps, top + wd - wallH + u * 0.10f),
             end = Offset(px + 1.4f * ps, top + wd - u * 0.18f),
             strokeWidth = 1.1f * ps,
@@ -148,33 +157,24 @@ internal fun DrawScope.drawExtrudedWall25D(
         px += segW
     }
 
-    // Lower plinth ledge protruding slightly visually via gradient highlight
+    // Lower plinth ledge
     val plinthH = u * 0.22f
     drawRect(
-        color = Color(0xFF141A33).copy(alpha = 0.80f),
+        color = frontLo.mulShade(0.58f).copy(alpha = 0.84f),
         topLeft = Offset(left, top + wd - plinthH),
         size = Size(ww, plinthH),
     )
     drawLine(
-        color = Color(0xFF5668A3).copy(alpha = 0.30f),
+        color = topHi.copy(alpha = 0.30f),
         start = Offset(left, top + wd - plinthH),
         end = Offset(left + ww, top + wd - plinthH),
         strokeWidth = 1.1f * ps,
     )
 
-    // 4. Sunlit top roof cap (angled bevel gradient from warm NW light to cool SE shade)
-    val roofPath = Path().apply {
-        moveTo(left, top - wallH)
-        lineTo(left + ww, top - wallH)
-        lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
-        lineTo(left + ww, top - wallH + wd)
-        lineTo(left, top - wallH + wd)
-        close()
-    }
-    // Use crisp top slab + subtle sunlit lip for clean architectural silhouette
+    // 4. Sunlit top roof cap
     drawRoundRect(
         brush = Brush.linearGradient(
-            colors = listOf(Color(0xFF6576B5), Color(0xFF4B5A94), Color(0xFF394678)),
+            colors = listOf(topHi, topHi.blendToward(topLo, 0.5f), topLo),
             start = Offset(left, top - wallH),
             end = Offset(left + ww, top - wallH + wd),
         ),
@@ -182,34 +182,32 @@ internal fun DrawScope.drawExtrudedWall25D(
         size = Size(ww, wd),
         cornerRadius = CornerRadius(corner),
     )
-    // Shaded bevel wedge connecting top roof right edge to extruded right face
     val topSideTri = Path().apply {
         moveTo(left + ww, top - wallH)
         lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
         lineTo(left + ww, top - wallH + wd)
         close()
     }
-    drawPath(topSideTri, Color(0xFF323E6E))
-    @Suppress("UNUSED_VARIABLE") val unusedRoof = roofPath
+    drawPath(topSideTri, topLo.mulShade(0.75f))
 
     // Key-light specular ridge on NW edges
     drawLine(
-        color = Color(0xFFB5C5F2).copy(alpha = 0.45f),
+        color = specularCol.copy(alpha = 0.45f),
         start = Offset(left + 1.5f * ps, top - wallH + 1f * ps),
         end = Offset(left + ww - 1.5f * ps, top - wallH + 1f * ps),
         strokeWidth = 1.4f * ps,
     )
     drawLine(
-        color = Color(0xFF9FB2E8).copy(alpha = 0.48f),
+        color = specularCol.copy(alpha = 0.40f),
         start = Offset(left + 1.5f * ps, top - wallH + wd - 1f * ps),
         end = Offset(left + ww - 1.5f * ps, top - wallH + wd - 1f * ps),
         strokeWidth = 1.4f * ps,
     )
-    // Soft warm brass inlaid trim recessed inside top cap
+    // Floor-themed inlaid trim recessed inside top cap
     val inset = 2.4f * ps
     if (ww > inset * 2.5f && wd > inset * 2.5f) {
         drawRoundRect(
-            color = WarmBrass.copy(alpha = 0.36f),
+            color = trimCol.copy(alpha = 0.42f),
             topLeft = Offset(left + inset, top - wallH + inset),
             size = Size(ww - inset * 2f, wd - inset * 2f),
             cornerRadius = CornerRadius((corner - inset).coerceAtLeast(1f)),
@@ -493,68 +491,6 @@ internal fun DrawScope.drawTeleporter3D(
     }
 }
 
-internal fun DrawScope.drawCampfire25D(cx: Float, cy: Float, u: Float, ps: Float, worldTime: Float) {
-    val pulse = 0.93f + sin(worldTime * 6.5f) * 0.07f
-    val stones = 8
-    // Glowing ash/ember floor bed
-    drawOval(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFB923C).copy(alpha = 0.62f), Color(0xFF451A03)),
-            center = Offset(cx, cy),
-            radius = u * 0.75f,
-        ),
-        topLeft = Offset(cx - u * 0.70f, cy - u * 0.30f),
-        size = Size(u * 1.40f, u * 0.60f),
-    )
-
-    // Back half of 3D river-stone ring
-    for (k in 0 until stones) {
-        val a = k * (2f * PI.toFloat() / stones)
-        if (sin(a) >= 0f) continue
-        val stx = cx + cos(a) * u * 0.72f
-        val sty = cy + sin(a) * u * 0.30f
-        drawCircle(SoftInk, radius = u * 0.20f, center = Offset(stx, sty))
-        drawCircle(Color(0xFF475569), radius = u * 0.17f, center = Offset(stx, sty))
-        drawCircle(Color(0xFF94A3B8).copy(alpha = 0.7f), radius = u * 0.07f, center = Offset(stx - u * 0.05f, sty - u * 0.06f))
-    }
-
-    // Crossed 3D cylindrical wooden logs with shaded undersides & light edges
-    for (sign in listOf(-1f, 1f)) {
-        drawLine(Color(0xFF451A03), Offset(cx - sign * u * 0.48f, cy - u * 0.08f + 2f * ps), Offset(cx + sign * u * 0.48f, cy + u * 0.12f + 2f * ps), 5.6f * ps, StrokeCap.Round)
-        drawLine(Color(0xFF92400E), Offset(cx - sign * u * 0.46f, cy - u * 0.10f), Offset(cx + sign * u * 0.46f, cy + u * 0.10f), 4.0f * ps, StrokeCap.Round)
-        drawLine(Color(0xFFD97706).copy(alpha = 0.6f), Offset(cx - sign * u * 0.38f, cy - u * 0.13f), Offset(cx + sign * u * 0.38f, cy + u * 0.06f), 1.6f * ps, StrokeCap.Round)
-    }
-
-    // Soft three-tone layered flame rising vertically
-    val outer = Path().apply {
-        moveTo(cx - u * 0.36f, cy - u * 0.06f)
-        quadraticTo(cx - u * 0.42f, cy - u * 0.62f * pulse, cx, cy - u * 1.18f * pulse)
-        quadraticTo(cx + u * 0.42f, cy - u * 0.62f * pulse, cx + u * 0.36f, cy - u * 0.06f)
-        close()
-    }
-    drawPath(outer, Color(0xFFFB923C))
-    val mid = Path().apply {
-        moveTo(cx - u * 0.22f, cy - u * 0.06f)
-        quadraticTo(cx - u * 0.26f, cy - u * 0.44f * pulse, cx, cy - u * 0.80f * pulse)
-        quadraticTo(cx + u * 0.26f, cy - u * 0.44f * pulse, cx + u * 0.22f, cy - u * 0.06f)
-        close()
-    }
-    drawPath(mid, Color(0xFFFDE047))
-    drawCircle(Color(0xFFFFFBEB), radius = u * 0.13f * pulse, center = Offset(cx, cy - u * 0.25f))
-
-    // Front half of 3D river-stone ring (depth-layered in front of logs & base flame!)
-    for (k in 0 until stones) {
-        val a = k * (2f * PI.toFloat() / stones)
-        if (sin(a) < 0f) continue
-        val stx = cx + cos(a) * u * 0.72f
-        val sty = cy + sin(a) * u * 0.30f
-        drawOval(Color(0xFF060A1B).copy(alpha = 0.35f), Offset(stx - u * 0.18f, sty + u * 0.06f), Size(u * 0.36f, u * 0.16f))
-        drawCircle(SoftInk, radius = u * 0.21f, center = Offset(stx, sty))
-        drawCircle(Color(0xFF64748B), radius = u * 0.18f, center = Offset(stx, sty))
-        drawCircle(Color(0xFFCBD5E1).copy(alpha = 0.65f), radius = u * 0.075f, center = Offset(stx - u * 0.05f, sty - u * 0.06f))
-    }
-}
-
 internal fun DrawScope.drawShrine25D(sh: Shrine, cx: Float, cy: Float, u: Float, ps: Float, worldTime: Float) {
     val bob = sin(worldTime * 3.2f) * u * 0.12f
     val crystal = if (sh.done) Color(0xFF4ADE80) else Color(0xFF38BDF8)
@@ -655,87 +591,6 @@ internal fun DrawScope.drawShrine25D(sh: Shrine, cx: Float, cy: Float, u: Float,
         val ry = cryY + sin(oa) * u * 0.24f
         drawCircle(crystalHi, radius = u * 0.15f, center = Offset(rx, ry))
         drawCircle(SoftInk, radius = u * 0.15f, center = Offset(rx, ry), style = Stroke(1.2f * ps))
-    }
-}
-
-internal fun DrawScope.drawEnergyGate25D(
-    gx: Float,
-    gy: Float,
-    gw: Float,
-    gd: Float,
-    u: Float,
-    ps: Float,
-    baseCol: Color,
-    gatePulse: Float,
-    worldTime: Float,
-) {
-    val barH = u * 1.16f
-    // Soft grounded emitter channel glow
-    drawRoundRect(
-        color = baseCol.copy(alpha = 0.20f * gatePulse),
-        topLeft = Offset(gx - 3.5f * ps, gy - 3.5f * ps),
-        size = Size(gw + 7f * ps, gd + 7f * ps),
-        cornerRadius = CornerRadius(4f * ps),
-    )
-    // Translucent 3D vertical forcefield curtain
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.46f * gatePulse),
-                baseCol.copy(alpha = 0.34f * gatePulse),
-                baseCol.copy(alpha = 0.14f * gatePulse),
-            ),
-            startY = gy - barH,
-            endY = gy + gd,
-        ),
-        topLeft = Offset(gx, gy - barH),
-        size = Size(gw, gd + barH),
-    )
-    // Animated energy shimmer scanline drifting downward
-    val scanFrac = (worldTime * 0.55f) % 1f
-    val scanY = (gy - barH) + (barH + gd) * scanFrac
-    drawLine(
-        color = Color.White.copy(alpha = 0.34f * gatePulse),
-        start = Offset(gx, scanY),
-        end = Offset(gx + gw, scanY),
-        strokeWidth = 1.5f * ps,
-    )
-    // Glowing top energy rail
-    drawLine(
-        color = Color.White.copy(alpha = 0.78f * gatePulse),
-        start = Offset(gx, gy - barH),
-        end = Offset(gx + gw, gy - barH),
-        strokeWidth = 2.2f * ps,
-        cap = StrokeCap.Round,
-    )
-    drawRect(
-        color = baseCol.copy(alpha = 0.70f * gatePulse),
-        topLeft = Offset(gx, gy - barH),
-        size = Size(gw, gd + barH),
-        style = Stroke(width = 1.5f * ps),
-    )
-
-    // 3D metallic emitter anchor pylons at the ends of short/visible horizontal or vertical gate spans
-    val pylonPositions = if (gw >= gd) {
-        listOf(Offset(gx, gy + gd * 0.5f), Offset(gx + gw, gy + gd * 0.5f))
-    } else {
-        listOf(Offset(gx + gw * 0.5f, gy), Offset(gx + gw * 0.5f, gy + gd))
-    }
-    val pw = u * 0.44f
-    val ph = barH + u * 0.16f
-    for (pos in pylonPositions) {
-        drawRect(
-            brush = Brush.horizontalGradient(
-                colors = listOf(Color(0xFF475569), Color(0xFF1E293B)),
-                startX = pos.x - pw * 0.5f,
-                endX = pos.x + pw * 0.5f,
-            ),
-            topLeft = Offset(pos.x - pw * 0.5f, pos.y - ph),
-            size = Size(pw, ph),
-        )
-        drawCircle(baseCol.copy(alpha = 0.92f * gatePulse), radius = u * 0.16f, center = Offset(pos.x, pos.y - ph + u * 0.12f))
-        drawCircle(Color.White.copy(alpha = 0.85f), radius = u * 0.08f, center = Offset(pos.x - u * 0.03f, pos.y - ph + u * 0.09f))
-        drawRect(SoftInk, Offset(pos.x - pw * 0.5f, pos.y - ph), Size(pw, ph), style = Stroke(1.3f * ps))
     }
 }
 
@@ -1154,3 +1009,275 @@ internal fun DrawScope.drawBiomeLandmarks25D(
         }
     }
 }
+
+/**
+ * Draws the Center Spawn Portal at (0, 0) in 2.5D.
+ * Glows gently in the floor's theme while mobs remain, then ignites into a blazing
+ * multi-ring dimensional vortex when the floor is cleared to take the player to the next stage.
+ */
+internal fun DrawScope.drawCenterSpawnPortal25D(
+    portal: CenterPortal,
+    cx: Float,
+    cy: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+    worldTime: Float,
+    theme: FloorTheme,
+    bossLocked: Boolean,
+) {
+    val active = portal.open && !bossLocked
+    val accent = when {
+        bossLocked -> Color(0xFFFF4D6D)
+        active -> Color(0xFF2CE8F5)
+        else -> Color(theme.accentHex)
+    }
+    val secondary = if (active) Color(0xFFFDE047) else Color(theme.wallTrimHex)
+    val pulse = 0.88f + 0.12f * sin(worldTime * if (active) 5.5f else 2.6f)
+    val r = portal.radius * u
+    val rz = portal.radius * uz
+
+    // Vertical dimensional light shaft when active
+    if (active) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, accent.copy(alpha = 0.18f * pulse), secondary.copy(alpha = 0.34f * pulse)),
+                startY = cy - u * 6.4f,
+                endY = cy,
+            ),
+            topLeft = Offset(cx - r * 0.72f, cy - u * 6.4f),
+            size = Size(r * 1.44f, u * 6.4f),
+        )
+    }
+
+    // Outer ground glow halo
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = if (active) 0.42f * pulse else 0.18f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = r * 1.45f,
+        ),
+        topLeft = Offset(cx - r * 1.38f, cy - rz * 1.38f),
+        size = Size(r * 2.76f, rz * 2.76f),
+    )
+
+    // Stepped 3D stone circular dais
+    val daisH = u * 0.28f
+    drawOval(Color(0xFF060A1B).copy(alpha = 0.42f), Offset(cx - r * 1.06f, cy - rz * 1.02f + daisH), Size(r * 2.12f, rz * 2.04f))
+    drawOval(Color(theme.wallFrontLoHex), Offset(cx - r * 1.02f, cy - rz * 1.02f + daisH * 0.75f), Size(r * 2.04f, rz * 2.04f))
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                if (active) accent.copy(alpha = 0.88f) else Color(theme.floorBaseHex).blendToward(accent, 0.28f),
+                if (active) Color(0xFF0E1B3A) else Color(theme.wallFrontLoHex),
+            ),
+            center = Offset(cx, cy),
+            radius = r * 0.96f,
+        ),
+        topLeft = Offset(cx - r * 0.98f, cy - rz * 0.98f),
+        size = Size(r * 1.96f, rz * 1.96f),
+    )
+    drawOval(
+        color = accent.copy(alpha = if (active) 0.95f else 0.55f),
+        topLeft = Offset(cx - r * 0.98f, cy - rz * 0.98f),
+        size = Size(r * 1.96f, rz * 1.96f),
+        style = Stroke(width = (if (active) 3.0f else 1.8f) * ps),
+    )
+
+    // Swirling vortex core
+    val vortexR = r * (if (active) 0.72f * pulse else 0.52f)
+    val vortexRz = rz * (if (active) 0.72f * pulse else 0.52f)
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = if (active) {
+                listOf(Color.White.copy(alpha = 0.92f), accent.copy(alpha = 0.78f), secondary.copy(alpha = 0.36f), Color.Transparent)
+            } else {
+                listOf(accent.copy(alpha = 0.40f), Color(0xFF080D1F).copy(alpha = 0.85f))
+            },
+            center = Offset(cx, cy),
+            radius = vortexR.coerceAtLeast(4f),
+        ),
+        topLeft = Offset(cx - vortexR, cy - vortexRz),
+        size = Size(vortexR * 2f, vortexRz * 2f),
+    )
+
+    // Counter-rotating arcane vortex rings hovering above the dais
+    val ringCount = if (active) 3 else 1
+    for (k in 0 until ringCount) {
+        val lift = u * (0.16f + k * 0.52f + 0.08f * sin(worldTime * 3.8f + k * 1.8f))
+        val rr = r * (0.86f - k * 0.14f)
+        withTransform({
+            scale(1f, Z_SCALE, Offset(cx, cy - lift))
+            rotate(worldTime * (if (k % 2 == 0) 115f else -95f), Offset(cx, cy - lift))
+        }) {
+            drawArc(
+                color = (if (k == 1) secondary else accent).copy(alpha = if (active) 0.92f else 0.50f),
+                startAngle = 0f,
+                sweepAngle = 145f,
+                useCenter = false,
+                topLeft = Offset(cx - rr, (cy - lift) - rr),
+                size = Size(rr * 2f, rr * 2f),
+                style = Stroke((3.2f - k * 0.5f) * ps, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = Color.White.copy(alpha = if (active) 0.82f else 0.35f),
+                startAngle = 180f,
+                sweepAngle = 125f,
+                useCenter = false,
+                topLeft = Offset(cx - rr, (cy - lift) - rr),
+                size = Size(rr * 2f, rr * 2f),
+                style = Stroke((2.4f - k * 0.4f) * ps, cap = StrokeCap.Round),
+            )
+        }
+    }
+
+    // Twin flanking 2.5D Portal Arch Obelisks (left & right of the dais)
+    val obeliskH = u * 2.25f
+    val obeliskW = u * 0.58f
+    for (side in listOf(-1f, 1f)) {
+        val ox = cx + side * r * 0.92f
+        val oy = cy - rz * 0.12f
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(theme.wallTopHiHex), Color(theme.wallFrontLoHex)),
+                startY = oy - obeliskH,
+                endY = oy,
+            ),
+            topLeft = Offset(ox - obeliskW * 0.5f, oy - obeliskH),
+            size = Size(obeliskW, obeliskH),
+        )
+        drawRect(
+            color = SoftInk,
+            topLeft = Offset(ox - obeliskW * 0.5f, oy - obeliskH),
+            size = Size(obeliskW, obeliskH),
+            style = Stroke(1.4f * ps),
+        )
+        // Glowing rune crystal atop each obelisk
+        drawCircle(accent.copy(alpha = if (active) 0.96f else 0.55f), radius = u * 0.24f * pulse, center = Offset(ox, oy - obeliskH - u * 0.16f))
+        drawCircle(Color.White.copy(alpha = if (active) 0.90f else 0.40f), radius = u * 0.10f, center = Offset(ox - u * 0.05f, oy - obeliskH - u * 0.20f))
+    }
+
+    // Activation progress arc when player stands in the open Center Portal
+    if (portal.charge > 0.01f) {
+        withTransform({ scale(1f, Z_SCALE, Offset(cx, cy)) }) {
+            drawArc(
+                color = Color(0xFFFDE047),
+                startAngle = -90f,
+                sweepAngle = portal.charge.coerceIn(0f, 1f) * 360f,
+                useCenter = false,
+                topLeft = Offset(cx - r * 1.12f, cy - r * 1.12f),
+                size = Size(r * 2.24f, r * 2.24f),
+                style = Stroke(5.4f * ps, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+/**
+ * Draws a vibrant 2.5D teleportation light pillar with swirling dimensional rings,
+ * rising/descending energy streaks, and a white-hot inner core beam.
+ */
+internal fun DrawScope.drawTeleportBeam25D(
+    tb: TeleportBeamEffect,
+    cx: Float,
+    cy: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+    worldTime: Float,
+) {
+    val prog = (1f - (tb.life / tb.maxLife).coerceIn(0f, 1f))
+    val swell = sin(prog * PI.toFloat()).coerceIn(0f, 1f)
+    val fade = (1f - prog * prog * 0.92f).coerceIn(0f, 1f) * (0.45f + 0.55f * swell).coerceAtLeast(if (prog < 0.15f) 0.85f else 0f)
+    val beamCol = Color(tb.colorHex)
+    val pillarH = u * (8.2f + swell * 1.1f)
+    val beamHalfW = u * (if (tb.isArrival) (1.45f * (1f - prog * 0.52f)) else (0.52f + prog * 1.05f))
+
+    // 1. Ground dimensional flare oval
+    val groundR = u * (1.85f + prog * 1.75f)
+    val groundRz = groundR * Z_SCALE
+    drawOval(
+        color = beamCol.copy(alpha = 0.30f * fade),
+        topLeft = Offset(cx - groundR, cy - groundRz),
+        size = Size(groundR * 2f, groundRz * 2f),
+    )
+    drawOval(
+        color = Color.White.copy(alpha = 0.68f * fade),
+        topLeft = Offset(cx - groundR * 0.68f, cy - groundRz * 0.68f),
+        size = Size(groundR * 1.36f, groundRz * 1.36f),
+        style = Stroke(2.4f * ps),
+    )
+
+    // 2. Outer translucent teleport pillar
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, beamCol.copy(alpha = 0.38f * fade), beamCol.copy(alpha = 0.65f * fade)),
+            startY = cy - pillarH,
+            endY = cy,
+        ),
+        topLeft = Offset(cx - beamHalfW, cy - pillarH),
+        size = Size(beamHalfW * 2f, pillarH),
+    )
+
+    // 3. White-hot inner core shaft
+    val coreW = (beamHalfW * 0.44f).coerceAtLeast(2.5f * ps)
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.74f * fade), Color.White.copy(alpha = 0.96f * fade)),
+            startY = cy - pillarH * 0.92f,
+            endY = cy,
+        ),
+        topLeft = Offset(cx - coreW, cy - pillarH * 0.92f),
+        size = Size(coreW * 2f, pillarH * 0.92f),
+    )
+
+    // 4. Three counter-rotating dimensional warp rings sweeping along the beam
+    for (k in 0 until 3) {
+        val rawPhase = if (tb.isArrival) (1f - prog + k * 0.24f) else (prog + k * 0.24f)
+        val clampedPhase = (rawPhase % 1.0f).coerceIn(0f, 1f)
+        val liftY = cy - clampedPhase * u * 4.4f
+        val ringR = u * (1.20f + (1f - clampedPhase) * 0.62f + k * 0.08f)
+        val ringAlpha = (0.45f + 0.55f * sin(clampedPhase * PI.toFloat())) * fade
+        withTransform({
+            scale(1f, Z_SCALE, Offset(cx, liftY))
+            rotate(worldTime * (if (k % 2 == 0) 225f else -185f) + k * 45f, Offset(cx, liftY))
+        }) {
+            drawArc(
+                color = (if (k == 0) Color.White else beamCol).copy(alpha = 0.90f * ringAlpha),
+                startAngle = 0f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(cx - ringR, liftY - ringR),
+                size = Size(ringR * 2f, ringR * 2f),
+                style = Stroke((3.3f - k * 0.35f) * ps, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = beamCol.copy(alpha = 0.80f * ringAlpha),
+                startAngle = 185f,
+                sweepAngle = 135f,
+                useCenter = false,
+                topLeft = Offset(cx - ringR, liftY - ringR),
+                size = Size(ringR * 2f, ringR * 2f),
+                style = Stroke((2.4f - k * 0.25f) * ps, cap = StrokeCap.Round),
+            )
+        }
+    }
+
+    // 5. Six vertical warp light streaks shimmering up (departure) or down (arrival)
+    for (s in 0 until 6) {
+        val sxOff = (s - 2.5f) * beamHalfW * 0.34f
+        val phaseShift = (prog * 1.45f + s * 0.17f) % 1.0f
+        val travel = if (tb.isArrival) (1f - phaseShift) else phaseShift
+        val syBase = cy - (0.30f + travel * 4.8f) * u
+        val streakLen = u * (0.90f + (s % 3) * 0.35f)
+        drawLine(
+            color = (if (s % 2 == 0) Color.White else beamCol).copy(alpha = 0.84f * fade),
+            start = Offset(cx + sxOff, syBase),
+            end = Offset(cx + sxOff, syBase - streakLen),
+            strokeWidth = (2.0f + (s % 2) * 0.6f) * ps,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+

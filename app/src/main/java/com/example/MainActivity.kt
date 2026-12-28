@@ -147,10 +147,11 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
     val engine = vm.engine
     val hud by vm.hudState.collectAsStateWithLifecycle()
     val records by vm.records.collectAsStateWithLifecycle()
+    val pendingLootReward by vm.pendingLootReward.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val maxStickPx = with(density) { 54.dp.toPx() }
 
-    var frameTick by remember { mutableLongStateOf(0L) }
+    val frameTickState = remember { mutableLongStateOf(0L) }
     var joyOrigin by remember { mutableStateOf<Offset?>(null) }
     var joyKnob by remember { mutableStateOf<Offset?>(null) }
     var showPauseSettingsDialog by remember { mutableStateOf(false) }
@@ -177,7 +178,7 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
         }
     }
 
-    // Fixed-step frame loop
+    // Fixed-step frame loop (reads/writes frameTickState ONLY in Canvas draw phase -> zero 60fps recomposition!)
     LaunchedEffect(engine) {
         var lastNanos = withFrameNanos { it }
         while (true) {
@@ -185,7 +186,9 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                 val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = now
                 engine.update(dt)
-                frameTick++
+                if (engine.screen == GameScreen.PLAYING) {
+                    frameTickState.longValue++
+                }
             }
         }
     }
@@ -256,14 +259,14 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                         }
                     },
             ) {
-                ArenaCanvas(engine = engine, frameTick = frameTick)
+                ArenaCanvas(engine = engine, frameTickProvider = { frameTickState.longValue })
             }
 
             GameHud(
                 hud = hud,
                 joyOrigin = joyOrigin,
                 joyKnob = joyKnob,
-                minimapContent = { mod -> PlaygroundMinimap(engine = engine, frameTick = frameTick, modifier = mod) },
+                minimapContent = { mod -> PlaygroundMinimap(engine = engine, frameTickProvider = { frameTickState.longValue }, modifier = mod) },
                 onPause = { engine.pauseGame() },
                 onToggleSound = { vm.toggleSound() },
                 onToggleMusic = { vm.toggleMusic() },
@@ -279,11 +282,14 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                     selectedHero = hud.hero,
                     difficulty = hud.difficulty,
                     records = records,
+                    lootBoxCost = vm.currentLootBoxCost(records),
+                    pendingLootReward = pendingLootReward,
                     soundEnabled = hud.soundEnabled,
                     musicEnabled = hud.musicEnabled,
                     onSelectHero = { engine.selectHero(it) },
-                    onUnlockHero = { vm.unlockHero(it) },
-                    onUnlockWeapon = { vm.unlockWeapon(it) },
+                    onOpenLootBox = { vm.openLootBox() },
+                    onEquipHeroFromLoot = { vm.equipHeroFromLoot(it) },
+                    onClearLootReward = { vm.clearLootReward() },
                     onUnlockRelic = { vm.unlockRelic(it) },
                     onSelectDifficulty = { vm.selectDifficulty(it) },
                     onBuyMetaUpgrade = { vm.buyMetaUpgrade(it) },

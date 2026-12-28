@@ -23,13 +23,27 @@ data class PlayerRecords(
     val metaSpd: Int = 0,
     val metaGold: Int = 0,
     val trophies: Set<String> = emptySet(),
-    val unlockedHeroes: Set<String> = setOf("SPUD"),
-    val unlockedWeapons: Set<String> = setOf("BAT"),
-    val unlockedRelics: Set<String> = setOf("thorns", "idol", "clover"),
+    val unlockedHeroes: Set<String> = DEFAULT_HEROES,
+    val unlockedWeapons: Set<String> = DEFAULT_WEAPONS,
+    val unlockedRelics: Set<String> = DEFAULT_RELICS,
+    val heroLevels: Map<String, Int> = emptyMap(),
     val soundEnabled: Boolean = true,
     val musicEnabled: Boolean = true,
     val difficultyId: String = "normal",
-)
+    val controlMode: String = "pc", // "mobile" or "pc"
+    val screenShakeEnabled: Boolean = true,
+    val showKeyHints: Boolean = true,
+    val joystickFixed: Boolean = false,
+    val autoAim: Boolean = true,
+) {
+    fun heroUpgradeLevel(heroId: String): Int = heroLevels[heroId] ?: 0
+
+    companion object {
+        val DEFAULT_HEROES = setOf("NEXI")
+        val DEFAULT_WEAPONS = setOf("BAT")
+        val DEFAULT_RELICS = setOf("thorns", "idol", "clover")
+    }
+}
 
 /**
  * Persists [PlayerRecords] cleanly to %USERPROFILE%\.nexisplayground\records.properties
@@ -44,17 +58,36 @@ class DesktopRecordsStore(
 
     val savePath: String get() = file.absolutePath
 
+    private fun parseSet(raw: String?, defaults: Set<String> = emptySet()): Set<String> {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return defaults
+        return trimmed.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet() + defaults
+    }
+
+    private fun decodeHeroLevels(raw: String?): Map<String, Int> {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return emptyMap()
+        val result = mutableMapOf<String, Int>()
+        trimmed.split(',').forEach { entry ->
+            val parts = entry.split(':')
+            if (parts.size == 2) {
+                val lvl = parts[1].toIntOrNull()
+                if (parts[0].isNotBlank() && lvl != null && lvl > 0) {
+                    result[parts[0].trim()] = lvl
+                }
+            }
+        }
+        return result
+    }
+
+    private fun encodeHeroLevels(levels: Map<String, Int>): String =
+        levels.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+
     private fun loadFromDisk(): PlayerRecords {
         if (!file.exists()) return PlayerRecords()
         return runCatching {
             val props = Properties()
             FileInputStream(file).use { props.load(it) }
-            val trophiesRaw = props.getProperty("trophies", "").trim()
-            val trophies = if (trophiesRaw.isEmpty()) {
-                emptySet()
-            } else {
-                trophiesRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            }
             PlayerRecords(
                 bestWave = props.getProperty("best_wave")?.toIntOrNull() ?: 0,
                 bestKills = props.getProperty("best_kills")?.toIntOrNull() ?: 0,
@@ -65,10 +98,19 @@ class DesktopRecordsStore(
                 metaDmg = props.getProperty("meta_dmg")?.toIntOrNull()?.coerceIn(0, 5) ?: 0,
                 metaSpd = props.getProperty("meta_spd")?.toIntOrNull()?.coerceIn(0, 5) ?: 0,
                 metaGold = props.getProperty("meta_gold")?.toIntOrNull()?.coerceIn(0, 5) ?: 0,
-                trophies = trophies,
+                trophies = parseSet(props.getProperty("trophies")),
+                unlockedHeroes = parseSet(props.getProperty("unlocked_heroes"), PlayerRecords.DEFAULT_HEROES),
+                unlockedWeapons = parseSet(props.getProperty("unlocked_weapons"), PlayerRecords.DEFAULT_WEAPONS),
+                unlockedRelics = parseSet(props.getProperty("unlocked_relics"), PlayerRecords.DEFAULT_RELICS),
+                heroLevels = decodeHeroLevels(props.getProperty("hero_levels")),
                 soundEnabled = props.getProperty("sound_enabled")?.toBooleanStrictOrNull() ?: true,
                 musicEnabled = props.getProperty("music_enabled")?.toBooleanStrictOrNull() ?: true,
                 difficultyId = props.getProperty("difficulty")?.takeIf { it.isNotBlank() } ?: "normal",
+                controlMode = props.getProperty("control_mode")?.takeIf { it.isNotBlank() } ?: "pc",
+                screenShakeEnabled = props.getProperty("screen_shake")?.toBooleanStrictOrNull() ?: true,
+                showKeyHints = props.getProperty("show_key_hints")?.toBooleanStrictOrNull() ?: true,
+                joystickFixed = props.getProperty("joystick_fixed")?.toBooleanStrictOrNull() ?: false,
+                autoAim = props.getProperty("auto_aim")?.toBooleanStrictOrNull() ?: true,
             )
         }.getOrDefault(PlayerRecords())
     }
@@ -87,9 +129,18 @@ class DesktopRecordsStore(
                 setProperty("meta_spd", rec.metaSpd.toString())
                 setProperty("meta_gold", rec.metaGold.toString())
                 setProperty("trophies", rec.trophies.sorted().joinToString(","))
+                setProperty("unlocked_heroes", rec.unlockedHeroes.sorted().joinToString(","))
+                setProperty("unlocked_weapons", rec.unlockedWeapons.sorted().joinToString(","))
+                setProperty("unlocked_relics", rec.unlockedRelics.sorted().joinToString(","))
+                setProperty("hero_levels", encodeHeroLevels(rec.heroLevels))
                 setProperty("sound_enabled", rec.soundEnabled.toString())
                 setProperty("music_enabled", rec.musicEnabled.toString())
                 setProperty("difficulty", rec.difficultyId)
+                setProperty("control_mode", rec.controlMode)
+                setProperty("screen_shake", rec.screenShakeEnabled.toString())
+                setProperty("show_key_hints", rec.showKeyHints.toString())
+                setProperty("joystick_fixed", rec.joystickFixed.toString())
+                setProperty("auto_aim", rec.autoAim.toString())
             }
             val tmp = File(file.parentFile, "${file.name}.tmp")
             FileOutputStream(tmp).use { props.store(it, "Nexi's Playground Desktop Save") }
@@ -158,6 +209,80 @@ class DesktopRecordsStore(
         return bought
     }
 
+    fun unlockHero(id: String, cost: Int): Boolean {
+        var unlocked = false
+        update { rec ->
+            if (id in rec.unlockedHeroes || rec.silver < cost) rec else {
+                unlocked = true
+                rec.copy(silver = rec.silver - cost, unlockedHeroes = rec.unlockedHeroes + id)
+            }
+        }
+        return unlocked
+    }
+
+    fun unlockWeapon(id: String, cost: Int): Boolean {
+        var unlocked = false
+        update { rec ->
+            if (id in rec.unlockedWeapons || rec.silver < cost) rec else {
+                unlocked = true
+                rec.copy(silver = rec.silver - cost, unlockedWeapons = rec.unlockedWeapons + id)
+            }
+        }
+        return unlocked
+    }
+
+    fun unlockRelic(id: String, cost: Int): Boolean {
+        var unlocked = false
+        update { rec ->
+            if (id in rec.unlockedRelics || rec.silver < cost) rec else {
+                unlocked = true
+                rec.copy(silver = rec.silver - cost, unlockedRelics = rec.unlockedRelics + id)
+            }
+        }
+        return unlocked
+    }
+
+    fun openLootBox(
+        cost: Int,
+        unlockHeroId: String? = null,
+        unlockWeaponId: String? = null,
+        upgradeHeroId: String? = null,
+        maxStatLevel: Int = 10,
+    ): Boolean {
+        var succeeded = false
+        update { rec ->
+            if (rec.silver < cost) return@update rec
+            when {
+                unlockHeroId != null && unlockHeroId !in rec.unlockedHeroes -> {
+                    succeeded = true
+                    rec.copy(
+                        silver = rec.silver - cost,
+                        unlockedHeroes = rec.unlockedHeroes + unlockHeroId,
+                    )
+                }
+                unlockWeaponId != null && unlockWeaponId !in rec.unlockedWeapons -> {
+                    succeeded = true
+                    rec.copy(
+                        silver = rec.silver - cost,
+                        unlockedWeapons = rec.unlockedWeapons + unlockWeaponId,
+                    )
+                }
+                upgradeHeroId != null -> {
+                    val lvl = rec.heroLevels[upgradeHeroId] ?: 0
+                    if (lvl < maxStatLevel) {
+                        succeeded = true
+                        rec.copy(
+                            silver = rec.silver - cost,
+                            heroLevels = rec.heroLevels + (upgradeHeroId to (lvl + 1)),
+                        )
+                    } else rec
+                }
+                else -> rec
+            }
+        }
+        return succeeded
+    }
+
     fun setSoundEnabled(enabled: Boolean) {
         update { it.copy(soundEnabled = enabled) }
     }
@@ -168,6 +293,26 @@ class DesktopRecordsStore(
 
     fun setDifficulty(diffId: String) {
         update { it.copy(difficultyId = diffId) }
+    }
+
+    fun setControlMode(mode: String) {
+        update { it.copy(controlMode = mode) }
+    }
+
+    fun setScreenShakeEnabled(enabled: Boolean) {
+        update { it.copy(screenShakeEnabled = enabled) }
+    }
+
+    fun setShowKeyHints(enabled: Boolean) {
+        update { it.copy(showKeyHints = enabled) }
+    }
+
+    fun setJoystickFixed(fixed: Boolean) {
+        update { it.copy(joystickFixed = fixed) }
+    }
+
+    fun setAutoAim(enabled: Boolean) {
+        update { it.copy(autoAim = enabled) }
     }
 
     companion object {

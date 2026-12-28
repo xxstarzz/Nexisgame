@@ -2,15 +2,16 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    kotlin("jvm")
-    id("org.jetbrains.compose")
-    id("org.jetbrains.kotlin.plugin.compose")
+    kotlin("jvm") version "2.4.21"
+    id("org.jetbrains.compose") version "1.13.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
 group = "com.example.nexisplayground"
 version = "1.0.0"
 
 val sharedAndroidMain = layout.projectDirectory.dir("../app/src/main/java")
+val sharedAndroidDrawables = layout.projectDirectory.dir("../app/src/main/res/drawable")
 
 sourceSets {
     main {
@@ -22,6 +23,10 @@ sourceSets {
             exclude("com/example/data/GamePrefs.kt")
             exclude("com/example/game/GameViewModel.kt")
         }
+        resources {
+            srcDir(sharedAndroidDrawables)
+            exclude("*.xml")
+        }
     }
     create("capture") {
         kotlin.srcDir("src/capture/kotlin")
@@ -31,14 +36,13 @@ sourceSets {
 }
 
 java {
-    toolchain {
-        languageVersion.set(JavaLanguageVersion.of(25))
-    }
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_25)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

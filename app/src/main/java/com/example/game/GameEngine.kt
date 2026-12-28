@@ -16,10 +16,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Core 100x100 world-unit simulation for Nexi's Playground:
- * 8 biomes, room walls, jump pads, campfires, teleporters, shrines,
+ * Core randomly generated world simulation for Nexi's Playground:
+ * procedural rooms & walls, biomes, jump pads, teleporters, shrines,
  * dual Dash/Slam abilities, shield charges, 31 monsters, bosses, trophies & silver meta.
  */
+enum class HeroAction { NONE, MELEE, SHOOT, CAST, ABILITY }
+
 class GameEngine(
     internal val soundEngine: SoundEngine,
     private val onRunEnded: (wave: Int, kills: Int, maxCombo: Int, silverEarned: Int) -> Unit,
@@ -29,7 +31,7 @@ class GameEngine(
     val rng = Random(System.currentTimeMillis())
 
     var screen: GameScreen = GameScreen.TITLE
-    var hero: HeroType = HeroType.SPUD
+    var hero: HeroType = HeroType.NEXI
     var difficulty: Difficulty = Difficulty.NORMAL
     var records: PlayerRecords = PlayerRecords()
     var stats: PlayerStats = hero.bonusStats
@@ -55,6 +57,11 @@ class GameEngine(
     var playerAttackTimer = 0f
     var playerAttackAngle = 0f
     var playerSlamAnim = 0f
+    var heroAction: HeroAction = HeroAction.NONE
+    var heroActionAccentHex: Long = 0xFF2CE8F5L
+    var heroSwingSign: Float = 1f
+    var heroRecoilAnim: Float = 0f
+    var heroCastAnim: Float = 0f
     private var stepDustTimer = 0f
 
     // Dual abilities: Hero Signature Ability & DASH
@@ -85,7 +92,7 @@ class GameEngine(
     var joystickFixed = false
     var autoAim = true
 
-    // Wave & progression
+    // Wave / Tower Floor & progression
     var wave = 1
     var waveTime = 60f
     var waveSpawnWindowTimer = 0f
@@ -94,7 +101,26 @@ class GameEngine(
     var bossSpawned = false
     var eliteWaveSpawned = false
     var midEventTriggered = false
-    var fireHealTick = 0f
+
+    // Tower Floor structure: Center Spawn Portal at (0, 0)
+    val centerPortal = CenterPortal()
+    var stageWave = 1
+    var stageWavesCleared = 0
+    var stageWaveIntermission = 0f
+    var floorCleared = false
+    var floorAscendGraceTimer = 0f
+    var currentFloorTheme: FloorTheme = PlaygroundWorld.floorTheme(1)
+    private var portalLockNoticeCd = 0f
+
+    fun isBossFloorLocked(): Boolean {
+        if (wave % 5 != 0) return false
+        if (!bossSpawned) return true
+        return enemies.any { it.isBoss && !it.dead }
+    }
+
+    /** Middle portal stays sealed until all 5 waves on the current floor are cleared (and any floor boss defeated). */
+    fun isPortalLocked(): Boolean =
+        stageWavesCleared < PlaygroundWorld.WAVES_PER_STAGE || isBossFloorLocked()
 
     // Temporary world power-up timers
     var frenzyTimer = 0f
@@ -111,15 +137,16 @@ class GameEngine(
     var prismRelicCd = 0f
     var chaliceKillCounter = 0
 
-    // Animated gate-drop visuals
-    data class DroppingGate(
-        val wall: BarrierWall,
-        var life: Float,
-        val maxLife: Float = 1.65f,
-    )
-    val droppingGates = ArrayList<DroppingGate>()
-    var gateFlashTimer = 0f
-    var gateFlashColorHex = 0xFFFDE047L
+    // 2.5D Teleportation animation state (linked teleporters & center portal floor warps)
+    val teleportBeams = ArrayList<TeleportBeamEffect>()
+    var tpAnimPhase = 0 // 0 = idle, 1 = departing (beam-out), 2 = arriving (beam-in)
+    var tpAnimTimer = 0f
+    var tpAnimDuration = 0.65f
+    var tpAnimColorHex = 0xFF2CE8F5L
+    private var tpTargetX = 0f
+    private var tpTargetZ = 0f
+    private var tpPendingAscendShop = false
+    internal val collisionOut = PlaygroundWorld.Vec2Out()
 
     fun hasRelic(id: String): Boolean = ownedRelics.any { it.id == id }
 
@@ -154,7 +181,7 @@ class GameEngine(
     }
 
     fun currentWaveProgress(): Float {
-        val dur = GameCatalog.waveDuration(wave).coerceAtLeast(1f)
+        val dur = GameCatalog.stageSubWaveDuration(wave, stageWave).coerceAtLeast(1f)
         return (1f - (waveTime / dur)).coerceIn(0f, 1f)
     }
 
@@ -190,7 +217,7 @@ class GameEngine(
     fun effectiveMoveSpeed(): Float {
         var s = stats.speed
         when (currentBiomeName()) {
-            "Campfire Vault" -> s *= 1.12f
+            "Ember Vault" -> s *= 1.12f
             "Solar Dunes" -> s *= 1.10f
         }
         if (hasRelic("wind_anklet")) s *= 1.12f
@@ -235,7 +262,7 @@ class GameEngine(
 
     fun effectiveMagnet(): Float {
         var m = stats.magnet
-        if (currentBiomeName() == "Campfire Vault") m *= 1.12f
+        if (currentBiomeName() == "Ember Vault") m *= 1.12f
         if (hasRelic("idol")) m *= 1.50f
         if (hasRelic("scholar_tome")) m *= 1.12f
         return m
@@ -275,7 +302,6 @@ class GameEngine(
     var gold = 0
     var kills = 0
     var wavePendingSpawns = 0
-    var unlockedTier = 0
     var combo = 0
     var maxCombo = 0
     var comboTimer = 0f
@@ -332,7 +358,7 @@ class GameEngine(
 
     fun selectHero(h: HeroType) {
         if (h.name !in records.unlockedHeroes) {
-            showToast("Unlock ${h.displayName} for ${h.unlockCost} Silver!")
+            showToast("Unlock ${h.displayName} from Loot Boxes!")
             soundEngine.play(SoundEngine.Sfx.CLICK, 0.4f)
             return
         }
@@ -388,8 +414,8 @@ class GameEngine(
     }
 
     fun startNewRun(selectedHero: HeroType = hero) {
-        hero = if (selectedHero.name in records.unlockedHeroes) selectedHero else HeroType.SPUD
-        val base = hero.bonusStats
+        hero = if (selectedHero.name in records.unlockedHeroes) selectedHero else HeroType.NEXI
+        val base = GameCatalog.heroUpgradedStats(hero, records.heroUpgradeLevel(hero.name))
         stats = base.copy(
             maxHp = base.maxHp * (1f + records.metaHp * 0.08f),
             speed = base.speed * (1f + records.metaSpd * 0.05f),
@@ -417,6 +443,10 @@ class GameEngine(
         playerMoveBlend = 0f
         playerAttackTimer = 0f
         playerSlamAnim = 0f
+        heroAction = HeroAction.NONE
+        heroRecoilAnim = 0f
+        heroCastAnim = 0f
+        heroSwingSign = 1f
         stepDustTimer = 0f
         frenzyTimer = 0f
         giantTimer = 0f
@@ -424,6 +454,9 @@ class GameEngine(
         shakeMag = 0f
         hitstopTimer = 0f
         wave = 1
+        stageWave = 1
+        stageWavesCleared = 0
+        stageWaveIntermission = 0f
         runElapsedTime = 0f
         xp = 0f
         xpToNext = 46f
@@ -457,17 +490,19 @@ class GameEngine(
         venomRelicCd = 0f
         prismRelicCd = 0f
         chaliceKillCounter = 0
-        droppingGates.clear()
-        gateFlashTimer = 0f
-        unlockedTier = 0
         startWave(1)
     }
 
     private fun startWave(waveNum: Int, carryOver: Boolean = false) {
         wave = waveNum
-        waveTime = GameCatalog.waveDuration(waveNum)
-        val newQuota = GameCatalog.waveSpawnCount(waveNum)
-        waveSpawnWindowTimer = 30f
+        currentFloorTheme = PlaygroundWorld.floorTheme(waveNum)
+        stageWave = 1
+        stageWavesCleared = 0
+        stageWaveIntermission = 0f
+        waveTime = GameCatalog.stageSubWaveDuration(waveNum, stageWave)
+        val newQuota = GameCatalog.stageSubWaveSpawnCount(waveNum, stageWave)
+        val totalWaveIdx = (GameCatalog.cumulativeWaveNumber(waveNum, stageWave) - 1).coerceAtLeast(0)
+        waveSpawnWindowTimer = (12f + totalWaveIdx * 1.2f).coerceAtMost(28f)
         spawnTimer = 0.20f
         bossSpawned = false
         eliteWaveSpawned = false
@@ -476,11 +511,29 @@ class GameEngine(
         soundEngine.isPlayingMusic = true
 
         if (carryOver) {
-            // Keep surviving enemies, projectiles, gems, pickups, crates, and shrine from the old wave
+            // Keep surviving enemies, projectiles, gems, pickups, crates, and shrine from the floor
             wavePendingSpawns += newQuota
             if (crates.size < 12) spawnAdditionalCrates(8)
         } else {
             wavePendingSpawns = newQuota
+            floorCleared = false
+            floorAscendGraceTimer = 1.65f
+            portalLockNoticeCd = 0f
+            centerPortal.open = false
+            centerPortal.charge = 0f
+
+            // Generate a fresh random world layout for this floor!
+            PlaygroundWorld.generateFloorLayout(waveNum, rng)
+
+            // Spawn the hero just south of the Center Spawn Portal on the new themed floor
+            playerX = 0f
+            playerZ = 5.4f
+            playerVx = 0f
+            playerVz = 0f
+            camX = playerX
+            camZ = playerZ
+            hurtTimer = max(hurtTimer, 1.45f)
+
             enemies.clear()
             projectiles.clear()
             gems.clear()
@@ -490,11 +543,25 @@ class GameEngine(
             bolts.clear()
             particles.clear()
             texts.clear()
+            teleportBeams.clear()
             spawnWaveCrates()
             spawnShrine()
+
+            // Extended arrival dimensional teleport animation at the Center Spawn Portal & hero landing spot
+            tpAnimPhase = 2
+            tpAnimDuration = 1.15f
+            tpAnimTimer = 1.15f
+            tpAnimColorHex = currentFloorTheme.accentHex
+            tpPendingAscendShop = false
+            teleportBeams.add(TeleportBeamEffect(0f, 0f, currentFloorTheme.accentHex, 1.38f, 1.38f, isArrival = true))
+            teleportBeams.add(TeleportBeamEffect(playerX, playerZ, currentFloorTheme.accentHex, 1.25f, 1.25f, isArrival = true))
+            rings.add(ShockRing(0f, 0f, 9.2f, currentFloorTheme.accentHex, 1.25f, 1.25f))
+            rings.add(ShockRing(playerX, playerZ, 5.8f, currentFloorTheme.moteHex, 1.05f, 1.05f))
+            spawnParticles(0f, 1.1f, 0f, currentFloorTheme.accentHex, 20)
+            spawnParticles(playerX, 1.0f, playerZ, currentFloorTheme.moteHex, 18)
         }
 
-        // Gentle opening scout so the full wave trickles out smoothly across 30 seconds
+        // Gentle opening scout so the full floor trickles out smoothly across 30 seconds
         val alive = enemies.count { !it.dead }
         val roomLeft = (maxActiveEnemies() - alive).coerceAtLeast(0)
         if (wavePendingSpawns > 0 && roomLeft > 0) {
@@ -502,121 +569,93 @@ class GameEngine(
             wavePendingSpawns--
         }
 
-        // Drop gates & expand the world every 5 waves all the way to Wave 1000!
-        val newTier = PlaygroundWorld.expansionTier(waveNum)
-        val expandedTier = newTier > unlockedTier
-        if (expandedTier) {
-            val prevTier = unlockedTier
-            val prevHalf = if (prevTier <= 1) PlaygroundWorld.BASE_HALF else PlaygroundWorld.BASE_HALF + (prevTier - 1) * PlaygroundWorld.RING_STEP
-            val ringCol = PlaygroundWorld.gateColorForTier(newTier)
-            // Enqueue the exact gates that just opened for the collapsing gate-drop animation
-            if (newTier == 1) {
-                PlaygroundWorld.sealedBarriers.forEach { g ->
-                    droppingGates.add(DroppingGate(g, 1.65f, 1.65f))
-                }
-            } else {
-                val prevWave = if (prevTier <= 1) {
-                    PlaygroundWorld.CORNER_UNLOCK_WAVE
-                } else {
-                    PlaygroundWorld.CORNER_UNLOCK_WAVE + (prevTier - 1) * 5
-                }
-                PlaygroundWorld.outerFrontierGates(prevWave).forEach { g ->
-                    droppingGates.add(DroppingGate(g, 1.80f, 1.80f))
-                }
-                // Extra spark bursts at the 4 cardinal gate openings
-                listOf(
-                    0f to -prevHalf,
-                    0f to prevHalf,
-                    -prevHalf to 0f,
-                    prevHalf to 0f,
-                ).forEach { (gx, gz) ->
-                    rings.add(ShockRing(gx, gz, 12f, ringCol, 0.72f, 0.72f))
-                    spawnParticles(gx, 1.6f, gz, 0xFFFFFFFFL, 12)
-                }
-            }
-            unlockedTier = newTier
-            gateFlashTimer = 1.40f
-            gateFlashColorHex = ringCol
-            if (newTier == 1) {
-                PlaygroundWorld.biomePads
-                    .filter { it.unlockWave == PlaygroundWorld.CORNER_UNLOCK_WAVE }
-                    .forEach { b ->
-                        crates.add(Crate(allocId(), b.x, b.z, 26f, isChest = true))
-                        rings.add(ShockRing(b.x, b.z, 9.5f, b.borderHex, 0.7f, 0.7f))
-                        spawnParticles(b.x, 1.4f, b.z, b.borderHex, 18)
-                    }
-            } else {
-                val chestDist = prevHalf + PlaygroundWorld.RING_STEP * 0.5f
-                val spots = listOf(
-                    0f to -chestDist,
-                    0f to chestDist,
-                    -chestDist to 0f,
-                    chestDist to 0f,
-                )
-                spots.forEach { (cx, cz) ->
-                    crates.add(Crate(allocId(), cx, cz, 26f + newTier * 2f, isChest = true))
-                    rings.add(ShockRing(cx, cz, 10.5f, ringCol, 0.75f, 0.75f))
-                    spawnParticles(cx, 1.4f, cz, ringCol, 16)
-                }
-            }
-            // Keep crate count bounded during marathon runs
-            while (crates.size > 60) {
-                val idx = crates.indexOfFirst { !it.isChest }
-                if (idx >= 0) crates.removeAt(idx) else break
-            }
-            rings.add(ShockRing(playerX, playerZ, 12f, ringCol, 0.65f, 0.65f))
-            soundEngine.play(SoundEngine.Sfx.SHRINE, 0.85f)
-            shakeMag = max(shakeMag, 0.58f)
-        }
-
         if (hasRelic("war_drum")) {
             frenzyTimer = max(frenzyTimer, 2.0f)
             rings.add(ShockRing(playerX, playerZ, 5.2f, 0xFFF59E0BL, 0.35f, 0.35f))
         }
 
+        val hitDamageMilestone = !carryOver && waveNum > 1 && (waveNum - 1) % PlaygroundWorld.STAGES_PER_DAMAGE_TIER == 0
+        val mobDmgMult = PlaygroundWorld.mobDamageTierMultiplier(waveNum)
+        if (hitDamageMilestone) {
+            rings.add(ShockRing(playerX, playerZ, 10f, 0xFFFF4D6DL, 0.65f, 0.65f))
+            shakeMag = max(shakeMag, 0.45f)
+            addText(playerX, 2.6f, playerZ, "MOB DMG x${"%.2f".format(mobDmgMult)}!", 0xFFFF4D6DL, 19f)
+        }
+
         screen = GameScreen.PLAYING
         soundEngine.play(SoundEngine.Sfx.WAVE_CLEAR, 0.50f)
         when {
-            expandedTier && newTier >= PlaygroundWorld.MAX_TIER -> showToast("WAVE $wave! FULL WORLD UNLOCKED!")
-            expandedTier && newTier == 1 && carryOver -> showToast("WAVE $wave OVERFLOW • 4 CORNERS UNLOCKED!")
-            expandedTier && newTier == 1 -> showToast("GATES DROPPED! 4 NEW BIOMES UNLOCKED!")
-            expandedTier -> showToast("GATES DROPPED! RING ${newTier - 1} OPEN!")
-            carryOver && wave % 5 == 0 -> showToast("TIME UP! BOSS WAVE $wave (+$newQuota)!")
-            carryOver -> showToast("TIME UP! WAVE $wave OVERFLOW (+$newQuota)!")
-            wave % 5 == 0 -> showToast("BOSS WAVE $wave! ($newQuota FOES)")
-            else -> showToast("WAVE $wave — $newQuota FOES!")
+            hitDamageMilestone -> showToast("FLOOR $wave • ${PlaygroundWorld.layoutName.uppercase()} • MOB DMG x${"%.2f".format(mobDmgMult)}!")
+            wave % 5 == 0 -> showToast("BOSS FLOOR $wave • ${PlaygroundWorld.layoutName.uppercase()}!")
+            else -> showToast("FLOOR $wave • ${PlaygroundWorld.layoutName.uppercase()} — CLEAR 5 WAVES!")
         }
         pushHudSnapshot()
     }
 
+    /** Starts the next sub-wave (2..5) on the current Tower stage without resetting the floor. */
+    private fun beginStageSubWave(subWaveNum: Int) {
+        stageWave = subWaveNum.coerceIn(1, PlaygroundWorld.WAVES_PER_STAGE)
+        waveTime = GameCatalog.stageSubWaveDuration(wave, stageWave)
+        wavePendingSpawns = GameCatalog.stageSubWaveSpawnCount(wave, stageWave)
+        val totalWaveIdx = (GameCatalog.cumulativeWaveNumber(wave, stageWave) - 1).coerceAtLeast(0)
+        waveSpawnWindowTimer = (12f + totalWaveIdx * 1.2f).coerceAtMost(28f)
+        spawnTimer = 0.22f
+        eliteWaveSpawned = false
+        midEventTriggered = false
+        if (crates.size < 10) spawnAdditionalCrates(4)
+
+        val alive = enemies.count { !it.dead }
+        val roomLeft = (maxActiveEnemies() - alive).coerceAtLeast(0)
+        if (wavePendingSpawns > 0 && roomLeft > 0) {
+            spawnEnemy(GameCatalog.pickEnemyDef(wave, rng))
+            wavePendingSpawns--
+        }
+
+        rings.add(ShockRing(centerPortal.x, centerPortal.z, 6.2f, currentFloorTheme.accentHex, 0.45f, 0.45f))
+        soundEngine.play(SoundEngine.Sfx.WAVE_CLEAR, 0.40f)
+        val msg = when {
+            stageWave == PlaygroundWorld.WAVES_PER_STAGE && wave % 5 == 0 ->
+                "FLOOR $wave • FINAL WAVE 5/5 — BOSS INCOMING!"
+            stageWave == PlaygroundWorld.WAVES_PER_STAGE ->
+                "FLOOR $wave • FINAL WAVE 5/5 — UNLOCK PORTAL!"
+            else ->
+                "FLOOR $wave • WAVE $stageWave/${PlaygroundWorld.WAVES_PER_STAGE}!"
+        }
+        showToast(msg)
+        pushHudSnapshot()
+    }
+
     private fun spawnAdditionalCrates(count: Int) {
-        val centers = PlaygroundWorld.unlockedRoomCenters(wave)
+        val centers = PlaygroundWorld.roomCenters
+        if (centers.isEmpty()) return
         for (i in 0 until count) {
             if (crates.size >= 60) break
             val isChest = i == 0
             val rc = centers.random(rng)
             val cx = rc.x + rng.nextFloat() * 24f - 12f
             val cz = rc.z + rng.nextFloat() * 24f - 12f
-            if (!PlaygroundWorld.hitsWall(cx, cz, 1.0f, wave)) {
+            if (!PlaygroundWorld.hitsWall(cx, cz, 1.0f)) {
                 crates.add(Crate(allocId(), cx, cz, if (isChest) 28f else 16f, isChest))
             }
         }
     }
 
     private fun spawnShrine() {
-        val rc = PlaygroundWorld.unlockedRoomCenters(wave).random(rng)
+        val centers = PlaygroundWorld.roomCenters
+        val rc = if (centers.isNotEmpty()) centers.random(rng) else RoomCenter(28f, -28f)
         shrine = Shrine(rc.x + rng.nextFloat() * 10f - 5f, rc.z + rng.nextFloat() * 10f - 5f)
     }
 
     private fun spawnWaveCrates() {
         crates.clear()
-        val centers = PlaygroundWorld.unlockedRoomCenters(wave)
+        val centers = PlaygroundWorld.roomCenters
+        if (centers.isEmpty()) return
         for (i in 0 until 24) {
             val isChest = i == 0 || i == 8
             val rc = centers[i % centers.size]
             val cx = rc.x + rng.nextFloat() * 24f - 12f
             val cz = rc.z + rng.nextFloat() * 24f - 12f
-            if (!PlaygroundWorld.hitsWall(cx, cz, 1.0f, wave)) {
+            if (!PlaygroundWorld.hitsWall(cx, cz, 1.0f)) {
                 crates.add(Crate(allocId(), cx, cz, if (isChest) 28f else 16f, isChest))
             }
         }
@@ -663,9 +702,8 @@ class GameEngine(
     fun triggerSlam() {
         if (screen != GameScreen.PLAYING || slamCd > 0f) return
         slamCd = hero.abilityCd * stats.slamCdMult * effectiveCdMult()
-        playerAttackTimer = 1f
         playerSlamAnim = 1f
-        playerAttackAngle = playerFacing
+        triggerHeroAction(HeroAction.ABILITY, playerFacing, 1.0f, hero.abilityColorHex)
         val aoe = effectiveAoe()
         val dmgMult = effectiveDmgMult()
         val kbMult = effectiveKnockback()
@@ -903,25 +941,31 @@ class GameEngine(
         if (giantTimer > 0f) giantTimer = (giantTimer - dt).coerceAtLeast(0f)
         if (globalFreezeTimer > 0f) globalFreezeTimer = (globalFreezeTimer - dt).coerceAtLeast(0f)
 
-        if (wave % 5 == 0 && !bossSpawned && waveTime < GameCatalog.waveDuration(wave) - 4.0f) {
-            bossSpawned = true
-            spawnBoss()
+        val subWaveDur = GameCatalog.stageSubWaveDuration(wave, stageWave)
+        if (stageWaveIntermission <= 0f) {
+            if (wave % 5 == 0 && stageWave == PlaygroundWorld.WAVES_PER_STAGE && !bossSpawned && waveTime < subWaveDur - 2.0f) {
+                bossSpawned = true
+                spawnBoss()
+            }
+
+            // Guaranteed Elite champion on Wave 3 and Wave 5 of every stage
+            if ((stageWave == 3 || stageWave == PlaygroundWorld.WAVES_PER_STAGE) && !eliteWaveSpawned && waveTime <= subWaveDur - 5.5f) {
+                eliteWaveSpawned = true
+                val eliteDef = GameCatalog.pickEnemyDef(wave, rng)
+                spawnEnemy(eliteDef, forceElite = true)
+                if (wavePendingSpawns > 0) wavePendingSpawns--
+                showToast("ELITE ${eliteDef.name.uppercase()} APPROACHING!")
+            }
+
+            // Surprise event on Wave 4 of each stage
+            if (stageWave == 4 && !midEventTriggered && waveTime <= subWaveDur - 7.0f) {
+                midEventTriggered = true
+                triggerMidWaveEvent()
+            }
         }
 
-        // Guaranteed Elite champion appearance ~16s into every wave (including Wave 1)
-        if (!eliteWaveSpawned && waveTime <= 44f) {
-            eliteWaveSpawned = true
-            val eliteDef = GameCatalog.pickEnemyDef(wave, rng)
-            spawnEnemy(eliteDef, forceElite = true)
-            if (wavePendingSpawns > 0) wavePendingSpawns--
-            showToast("ELITE ${eliteDef.name.uppercase()} APPROACHING!")
-        }
-
-        // Mid-wave surprise event at 30s mark of each 1-minute wave
-        if (!midEventTriggered && waveTime <= 30f) {
-            midEventTriggered = true
-            triggerMidWaveEvent()
-        }
+        if (floorAscendGraceTimer > 0f) floorAscendGraceTimer = (floorAscendGraceTimer - dt).coerceAtLeast(0f)
+        if (portalLockNoticeCd > 0f) portalLockNoticeCd = (portalLockNoticeCd - dt).coerceAtLeast(0f)
 
         updatePlayer(dt)
         updateWeapons(dt)
@@ -931,18 +975,27 @@ class GameEngine(
         updateProjectiles(dt)
         updateGemsAndPickups(dt)
         updateShrine(dt)
+        if (updateTowerExits(dt)) return
         updateEffects(dt)
 
-        // Staggered wave spawning spread evenly across a 30-second window
+        // Brief breather between Waves 1..5 on the same stage
+        if (stageWaveIntermission > 0f) {
+            stageWaveIntermission = (stageWaveIntermission - dt).coerceAtLeast(0f)
+            if (stageWaveIntermission <= 0f && !floorCleared) {
+                beginStageSubWave(stageWavesCleared + 1)
+            }
+        }
+
+        // Staggered sub-wave spawning spread evenly across the wave window
         if (waveSpawnWindowTimer > 0f) waveSpawnWindowTimer = (waveSpawnWindowTimer - dt).coerceAtLeast(0f)
         val aliveCount = enemies.count { !it.dead }
-        if (wavePendingSpawns > 0) {
+        if (stageWaveIntermission <= 0f && wavePendingSpawns > 0) {
             spawnTimer -= dt
             if (spawnTimer <= 0f) {
                 val maxEnemies = maxActiveEnemies()
                 val roomLeft = (maxEnemies - aliveCount).coerceAtLeast(0)
                 val remainingWindow = waveSpawnWindowTimer.coerceAtLeast(0.5f)
-                val targetRate = (wavePendingSpawns / remainingWindow).coerceAtLeast(0.5f)
+                val targetRate = (wavePendingSpawns / remainingWindow).coerceAtLeast(0.65f)
                 val packCount = ceil(targetRate * 0.45f).toInt()
                     .coerceIn(1, 6)
                     .coerceAtMost(wavePendingSpawns)
@@ -952,26 +1005,54 @@ class GameEngine(
                         spawnEnemy(GameCatalog.pickEnemyDef(wave, rng))
                         wavePendingSpawns--
                     }
-                    spawnTimer = (packCount / targetRate).coerceIn(0.18f, 1.35f)
+                    spawnTimer = (packCount / targetRate).coerceIn(0.18f, 1.15f)
                 } else {
                     spawnTimer = 0.25f
                 }
             }
         }
 
-        // Wave timer & clear / overflow check
+        // Sub-wave clear -> advance 1..5 waves; clearing 5/5 unlocks the Center Spawn Portal!
         val remainingAlive = enemies.count { !it.dead }
-        val waitingForBoss = wave % 5 == 0 && !bossSpawned
-        if (wavePendingSpawns <= 0 && remainingAlive == 0 && !waitingForBoss) {
-            // Player cleared the entire wave — open the Wave Shop to prepare for the next wave!
-            openShop()
-            return
+        val waitingForBoss = wave % 5 == 0 && stageWave == PlaygroundWorld.WAVES_PER_STAGE && !bossSpawned
+        if (!floorCleared && stageWaveIntermission <= 0f && wavePendingSpawns <= 0 && remainingAlive == 0 && !waitingForBoss) {
+            stageWavesCleared++
+            if (stageWavesCleared < PlaygroundWorld.WAVES_PER_STAGE) {
+                val waveBonus = 6 + wave * 2 + stageWavesCleared * 2
+                gold += waveBonus
+                soundEngine.play(SoundEngine.Sfx.WAVE_CLEAR, 0.58f)
+                rings.add(ShockRing(playerX, playerZ, 6.0f, currentFloorTheme.accentHex, 0.45f, 0.45f))
+                rings.add(ShockRing(centerPortal.x, centerPortal.z, 5.2f, currentFloorTheme.accentHex, 0.52f, 0.52f))
+                addText(playerX, 2.3f, playerZ, "WAVE $stageWavesCleared/${PlaygroundWorld.WAVES_PER_STAGE} CLEAR! +${waveBonus}G", 0xFF2CE8F5L, 16f)
+                stageWaveIntermission = 1.55f
+                showToast("WAVE $stageWavesCleared/${PlaygroundWorld.WAVES_PER_STAGE} CLEAR! NEXT WAVE INCOMING...")
+                pushHudSnapshot()
+            } else {
+                floorCleared = true
+                centerPortal.open = true
+                val clearBonus = 18 + wave * 5
+                gold += clearBonus
+                soundEngine.play(SoundEngine.Sfx.WAVE_CLEAR, 0.80f)
+                rings.add(ShockRing(centerPortal.x, centerPortal.z, 11.5f, 0xFF2CE8F5L, 0.95f, 0.95f))
+                rings.add(ShockRing(centerPortal.x, centerPortal.z, 8.2f, 0xFFFDE047L, 0.78f, 0.78f))
+                spawnParticles(centerPortal.x, 1.3f, centerPortal.z, 0xFFFEF08AL, 24)
+                addText(playerX, 2.4f, playerZ, "+${clearBonus}G PORTAL OPEN!", 0xFF2CE8F5L, 18f)
+                showToast("5/5 WAVES CLEAR! ENTER THE MIDDLE PORTAL!")
+                pushHudSnapshot()
+            }
         }
-        if (waveTime > 0f) waveTime -= dt
-        if (waveTime <= 0f) {
-            // Time ran out before clearing: keep surviving old-wave foes & stack the new wave!
-            startWave(wave + 1, carryOver = true)
-            return
+
+        if (!floorCleared && stageWaveIntermission <= 0f) {
+            if (waveTime > 0f) waveTime -= dt
+            if (waveTime <= 0f) {
+                // Time ran out before clearing this wave: spawn a small reinforcement surge
+                waveTime = 30f
+                val surgeCount = (4 + wave / 2).coerceAtMost(10)
+                wavePendingSpawns += surgeCount
+                waveSpawnWindowTimer = 12f
+                rings.add(ShockRing(centerPortal.x, centerPortal.z, 7.5f, 0xFFFF4D6DL, 0.50f, 0.50f))
+                showToast("WAVE $stageWave SURGE (+$surgeCount FOES)! CLEAR TO PROGRESS!")
+            }
         }
 
         if (pendingLevels > 0) {
@@ -989,20 +1070,41 @@ class GameEngine(
             if (comboTimer <= 0f) combo = 0
         }
 
-        // Smooth camera follow
-        camX += (playerX - camX) * (dt * 6.5f).coerceAtMost(1f)
-        camZ += (playerZ - camZ) * (dt * 6.5f).coerceAtMost(1f)
+        // Smooth camera follow (slightly zippier right after teleport arrival)
+        val camLerp = if (tpAnimPhase == 2) 11.5f else 6.5f
+        camX += (playerX - camX) * (dt * camLerp).coerceAtMost(1f)
+        camZ += (playerZ - camZ) * (dt * camLerp).coerceAtMost(1f)
 
         hudSyncTimer += dt
-        if (hudSyncTimer >= 0.05f) {
+        if (hudSyncTimer >= 0.10f) {
             hudSyncTimer = 0f
             pushHudSnapshot()
+        }
+    }
+
+    fun triggerHeroAction(action: HeroAction, angle: Float, duration: Float, accentHex: Long) {
+        // Don't let minor auto-attacks overwrite an active signature ability pose
+        if (heroAction == HeroAction.ABILITY && playerSlamAnim > 0.35f && action != HeroAction.ABILITY) return
+        heroAction = action
+        playerAttackAngle = angle
+        playerAttackTimer = max(playerAttackTimer, duration)
+        heroActionAccentHex = accentHex
+        when (action) {
+            HeroAction.MELEE -> heroSwingSign = -heroSwingSign
+            HeroAction.SHOOT -> heroRecoilAnim = 1f
+            HeroAction.CAST, HeroAction.ABILITY -> heroCastAnim = 1f
+            HeroAction.NONE -> Unit
         }
     }
 
     private fun updatePlayer(dt: Float) {
         if (playerAttackTimer > 0f) playerAttackTimer = (playerAttackTimer - dt * 3.8f).coerceAtLeast(0f)
         if (playerSlamAnim > 0f) playerSlamAnim = (playerSlamAnim - dt * 2.6f).coerceAtLeast(0f)
+        if (heroRecoilAnim > 0f) heroRecoilAnim = (heroRecoilAnim - dt * 5.6f).coerceAtLeast(0f)
+        if (heroCastAnim > 0f) heroCastAnim = (heroCastAnim - dt * 2.8f).coerceAtLeast(0f)
+        if (playerAttackTimer <= 0f && playerSlamAnim <= 0f && heroCastAnim <= 0f) {
+            heroAction = HeroAction.NONE
+        }
 
         if (dashTimer > 0f) {
             dashTimer -= dt
@@ -1048,9 +1150,56 @@ class GameEngine(
             }
         }
 
-        val resolved = PlaygroundWorld.resolveWalls(playerX + playerVx * dt, playerZ + playerVz * dt, playerR, wave)
-        playerX = resolved.first
-        playerZ = resolved.second
+        // Active 2.5D Teleportation Animation (Phase 1 = beaming out, Phase 2 = materializing in)
+        if (tpAnimPhase == 1) {
+            tpAnimTimer -= dt
+            playerVx *= 0.72f
+            playerVz *= 0.72f
+            playerMoveBlend = 0f
+            if (rng.nextFloat() < dt * 28f) {
+                spawnParticles(playerX, 0.9f, playerZ, tpAnimColorHex, 2)
+            }
+            if (tpAnimTimer <= 0f) {
+                if (tpPendingAscendShop) {
+                    tpAnimPhase = 0
+                    tpAnimTimer = 0f
+                    tpPendingAscendShop = false
+                    finishAscendToShop()
+                    return
+                } else {
+                    playerX = tpTargetX
+                    playerZ = tpTargetZ
+                    playerVx = 0f
+                    playerVz = 0f
+                    tpAnimPhase = 2
+                    tpAnimDuration = 0.65f
+                    tpAnimTimer = 0.65f
+                    tpCd = 1.45f
+                    hurtTimer = max(hurtTimer, 1.05f)
+                    teleportBeams.add(TeleportBeamEffect(playerX, playerZ, tpAnimColorHex, 0.90f, 0.90f, isArrival = true))
+                    rings.add(ShockRing(playerX, playerZ, 5.6f, tpAnimColorHex, 0.80f, 0.80f))
+                    spawnParticles(playerX, 1.1f, playerZ, tpAnimColorHex, 18)
+                    soundEngine.play(SoundEngine.Sfx.SHRINE, 0.55f)
+                    showToast("WARPED!")
+                }
+            }
+            if (slamCd > 0f) slamCd -= dt
+            if (dashCd > 0f) dashCd -= dt
+            if (hurtTimer > 0f) hurtTimer -= dt
+            return
+        } else if (tpAnimPhase == 2) {
+            tpAnimTimer = (tpAnimTimer - dt).coerceAtLeast(0f)
+            if (rng.nextFloat() < dt * 16f) {
+                spawnParticles(playerX, 0.85f, playerZ, tpAnimColorHex, 1)
+            }
+            if (tpAnimTimer <= 0f) tpAnimPhase = 0
+        }
+
+        collisionOut.x = playerX + playerVx * dt
+        collisionOut.z = playerZ + playerVz * dt
+        PlaygroundWorld.resolveWallsInPlace(collisionOut, playerR)
+        playerX = collisionOut.x
+        playerZ = collisionOut.z
 
         // Jump Pads!
         if (jumpTimer > 0f) {
@@ -1071,32 +1220,29 @@ class GameEngine(
             }
         }
 
-        // Healing Campfires!
-        for (cf in PlaygroundWorld.campfires) {
-            if (wave < cf.unlockWave) continue
-            if (hypot(playerX - cf.x, playerZ - cf.z) < cf.r) {
-                playerHp = min(stats.maxHp, playerHp + 5.5f * dt)
-                fireHealTick += dt
-                if (fireHealTick > 0.45f) {
-                    fireHealTick = 0f
-                    spawnParticles(playerX, 1.0f, playerZ, 0xFF4ADE80L, 3)
-                }
-            }
-        }
-
-        // Linked Teleporters!
+        // Linked Teleporters (with extended 2.5D beam-out -> beam-in teleportation animation!)
         if (tpCd > 0f) tpCd -= dt
-        for (tp in PlaygroundWorld.teleporters) {
-            if (hypot(playerX - tp.fromX, playerZ - tp.fromZ) < 1.65f && tpCd <= 0f) {
-                spawnParticles(playerX, 1.1f, playerZ, tp.colorHex, 12)
-                playerX = tp.toX
-                playerZ = tp.toZ
-                camX = playerX
-                camZ = playerZ
-                spawnParticles(playerX, 1.1f, playerZ, tp.colorHex, 12)
-                tpCd = 0.95f
-                soundEngine.play(SoundEngine.Sfx.ZAP, 0.65f)
-                showToast("WARPED!")
+        if (tpAnimPhase == 0 && tpCd <= 0f) {
+            for (tp in PlaygroundWorld.teleporters) {
+                if (hypot(playerX - tp.fromX, playerZ - tp.fromZ) < 1.65f) {
+                    tpAnimPhase = 1
+                    tpAnimDuration = 0.65f
+                    tpAnimTimer = 0.65f
+                    tpAnimColorHex = tp.colorHex
+                    tpTargetX = tp.toX
+                    tpTargetZ = tp.toZ
+                    tpPendingAscendShop = false
+                    playerX = tp.fromX
+                    playerZ = tp.fromZ
+                    playerVx = 0f
+                    playerVz = 0f
+                    hurtTimer = max(hurtTimer, 1.55f)
+                    teleportBeams.add(TeleportBeamEffect(tp.fromX, tp.fromZ, tp.colorHex, 0.95f, 0.95f, isArrival = false))
+                    rings.add(ShockRing(tp.fromX, tp.fromZ, 4.8f, tp.colorHex, 0.85f, 0.85f))
+                    spawnParticles(tp.fromX, 1.0f, tp.fromZ, tp.colorHex, 16)
+                    soundEngine.play(SoundEngine.Sfx.ZAP, 0.65f)
+                    break
+                }
             }
         }
 
@@ -1122,6 +1268,86 @@ class GameEngine(
                 addText(playerX, 2.2f, playerZ, "SHIELD UP!", 0xFF38BDF8L, 16f)
             }
         }
+    }
+
+    private fun updateTowerExits(dt: Float): Boolean {
+        if (floorAscendGraceTimer > 0f) return false
+        val bossLocked = isBossFloorLocked()
+        val portalLocked = isPortalLocked()
+
+        // Center Spawn Portal at (0, 0) — sole exit, opens once all 5 waves on the floor are cleared
+        val distPortal = hypot(playerX - centerPortal.x, playerZ - centerPortal.z)
+        if (distPortal <= centerPortal.radius) {
+            if (!centerPortal.open || portalLocked) {
+                centerPortal.charge = 0f
+                if (portalLockNoticeCd <= 0f) {
+                    portalLockNoticeCd = 1.6f
+                    val wavesLeft = (PlaygroundWorld.WAVES_PER_STAGE - stageWavesCleared).coerceAtLeast(0)
+                    val notice = if (wavesLeft == 0 && bossLocked) {
+                        "DEFEAT BOSS TO UNLOCK PORTAL!"
+                    } else {
+                        "PORTAL SEALED • CLEAR $wavesLeft MORE WAVE${if (wavesLeft == 1) "" else "S"}"
+                    }
+                    addText(centerPortal.x, 2.4f, centerPortal.z, notice, 0xFFFF4D6DL, 14.5f)
+                    soundEngine.play(SoundEngine.Sfx.CLICK, 0.5f)
+                }
+            } else {
+                centerPortal.charge += dt / 0.70f
+                if (rng.nextFloat() < dt * 22f) {
+                    spawnParticles(centerPortal.x, 0.9f, centerPortal.z, 0xFF2CE8F5L, 2)
+                }
+                if (centerPortal.charge >= 1f) {
+                    centerPortal.charge = 1f
+                    ascendToNextFloor()
+                    return true
+                }
+            }
+        } else {
+            centerPortal.charge = (centerPortal.charge - dt * 1.4f).coerceAtLeast(0f)
+        }
+        return false
+    }
+
+    private fun ascendToNextFloor() {
+        if (tpAnimPhase == 1 && tpPendingAscendShop) return
+        val beamCol = currentFloorTheme.accentHex
+        tpAnimPhase = 1
+        tpAnimDuration = 1.30f
+        tpAnimTimer = 1.30f
+        tpAnimColorHex = beamCol
+        tpPendingAscendShop = true
+        playerX = centerPortal.x
+        playerZ = centerPortal.z
+        playerVx = 0f
+        playerVz = 0f
+        hurtTimer = max(hurtTimer, 2.2f)
+        soundEngine.play(SoundEngine.Sfx.SHRINE, 0.85f)
+        teleportBeams.add(TeleportBeamEffect(centerPortal.x, centerPortal.z, beamCol, 1.50f, 1.50f, isArrival = false))
+        rings.add(ShockRing(centerPortal.x, centerPortal.z, 9.8f, beamCol, 1.30f, 1.30f))
+        rings.add(ShockRing(centerPortal.x, centerPortal.z, 6.4f, 0xFFFDE047L, 0.95f, 0.95f))
+        spawnParticles(centerPortal.x, 1.1f, centerPortal.z, beamCol, 24)
+        spawnParticles(centerPortal.x, 0.9f, centerPortal.z, 0xFFFDE047L, 14)
+    }
+
+    private fun finishAscendToShop() {
+        // Sweep any uncollected gems on a cleared floor so the player never loses loot
+        if (floorCleared && gems.isNotEmpty()) {
+            for (g in gems) {
+                if (g.kind == GemKind.GOLD) {
+                    gold += (g.value * effectiveGoldMult()).toInt().coerceAtLeast(1)
+                } else {
+                    xp += g.value * effectiveXpMult()
+                    while (xp >= xpToNext) {
+                        xp -= xpToNext
+                        level++
+                        xpToNext = ceil(xpToNext * 1.24f + 12f)
+                        pendingLevels++
+                    }
+                }
+            }
+            gems.clear()
+        }
+        openShop()
     }
 
     private fun updateShrine(dt: Float) {
@@ -1153,7 +1379,8 @@ class GameEngine(
         if (runRecorded) return
         runRecorded = true
         soundEngine.isPlayingMusic = false
-        silverEarnedLastRun = ((wave * 4 + kills / 3 + level * 2) * difficulty.silverMult).toInt() + silverBonusThisRun
+        silverEarnedLastRun = ((wave * 2 + kills / 12 + level / 2) * difficulty.silverMult).toInt()
+            .coerceAtLeast(if (kills > 0) 1 else 0) + silverBonusThisRun
         if (wave > records.bestWave || kills > records.bestKills) newRecord = true
         records = records.copy(
             bestWave = max(records.bestWave, wave),
@@ -1178,11 +1405,7 @@ class GameEngine(
             waveTimeRemaining = waveTime.coerceAtLeast(0f),
             threatMult = currentThreatMultiplier(),
             biomeName = currentBiomeName(),
-            biomePerk = run {
-                val base = PlaygroundWorld.currentBiomePerk(playerX, playerZ)
-                val nextW = PlaygroundWorld.nextGateWave(wave)
-                if (nextW != null) "$base • Gate W$nextW" else "$base • Max Map"
-            },
+            biomePerk = PlaygroundWorld.currentBiomePerk(playerX, playerZ),
             frenzyTimer = frenzyTimer,
             giantTimer = giantTimer,
             freezeTimer = globalFreezeTimer,
@@ -1221,6 +1444,17 @@ class GameEngine(
             toastMessage = toastMessage,
             silverEarnedLastRun = silverEarnedLastRun,
             newRecord = newRecord,
+            floorThemeName = currentFloorTheme.name,
+            floorThemeAccentHex = currentFloorTheme.accentHex,
+            mobDamageTier = PlaygroundWorld.mobDamageTier(wave),
+            mobDamageMult = PlaygroundWorld.mobDamageTierMultiplier(wave),
+            portalOpen = centerPortal.open,
+            floorCleared = floorCleared,
+            bossLocked = isBossFloorLocked(),
+            stageWave = stageWave,
+            stageWavesCleared = stageWavesCleared,
+            wavesPerStage = PlaygroundWorld.WAVES_PER_STAGE,
+            portalLocked = isPortalLocked(),
         )
     }
 }

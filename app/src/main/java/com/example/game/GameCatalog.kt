@@ -4,12 +4,41 @@ import kotlin.random.Random
 
 object GameCatalog {
     const val MAX_WEAPONS = 5
+    const val LOOT_BOX_COST = 180
+    const val UPGRADE_LOOT_BOX_COST = 160
+    const val MAX_HERO_STAT_LEVEL = 10
+
+    const val HERO_UPGRADE_HP_PCT = 6
+    const val HERO_UPGRADE_DMG_PCT = 5
+    const val HERO_UPGRADE_SPD_PCT = 2
+    const val HERO_UPGRADE_ATK_PCT = 3
+
+    fun heroUpgradedStats(hero: HeroType, upgradeLevel: Int): PlayerStats {
+        val lvl = upgradeLevel.coerceIn(0, MAX_HERO_STAT_LEVEL)
+        if (lvl == 0) return hero.bonusStats
+        val b = hero.bonusStats
+        return b.copy(
+            maxHp = b.maxHp * (1f + lvl * (HERO_UPGRADE_HP_PCT / 100f)),
+            dmgMult = b.dmgMult + lvl * (HERO_UPGRADE_DMG_PCT / 100f),
+            speed = b.speed * (1f + lvl * (HERO_UPGRADE_SPD_PCT / 100f)),
+            atkSpd = b.atkSpd + lvl * (HERO_UPGRADE_ATK_PCT / 100f),
+            critChance = (b.critChance + (lvl / 2) * 0.01f).coerceAtMost(0.60f),
+        )
+    }
+
+    fun heroUpgradeSummary(upgradeLevel: Int): String {
+        val lvl = upgradeLevel.coerceIn(0, MAX_HERO_STAT_LEVEL)
+        if (lvl == 0) return "Base Stats"
+        val critBonus = lvl / 2
+        val base = "+${lvl * HERO_UPGRADE_HP_PCT}% HP • +${lvl * HERO_UPGRADE_DMG_PCT}% DMG • +${lvl * HERO_UPGRADE_ATK_PCT}% ATK"
+        return if (critBonus > 0) "$base • +${critBonus}% CRIT" else base
+    }
 
     val metaUpgrades = listOf(
-        MetaUpgradeDef("hp", "Vitality", 15, 5, "+8% Max HP per level"),
-        MetaUpgradeDef("dmg", "Brute Force", 20, 5, "+6% Damage per level"),
-        MetaUpgradeDef("spd", "Quick Feet", 18, 5, "+5% Move Speed per level"),
-        MetaUpgradeDef("gold", "Golden Touch", 15, 5, "+10% Gold Gain per level"),
+        MetaUpgradeDef("hp", "Vitality", 55, 5, "+8% Max HP per level"),
+        MetaUpgradeDef("dmg", "Brute Force", 75, 5, "+6% Damage per level"),
+        MetaUpgradeDef("spd", "Quick Feet", 65, 5, "+5% Move Speed per level"),
+        MetaUpgradeDef("gold", "Golden Touch", 60, 5, "+10% Gold Gain per level"),
     )
 
     val trophies = listOf(
@@ -19,11 +48,11 @@ object GameCatalog {
         TrophyDef("combo25", "Combo King", "Reach a x25 bonk combo"),
         TrophyDef("wave5", "Boss Slayer", "Defeat a Wave 5+ Boss"),
         TrophyDef("rich", "Gold Hoarder", "Hold 120+ gold in a run"),
-        TrophyDef("goblin", "Goblin Hunter", "Catch a Golden Loot Goblin", 15),
-        TrophyDef("evolve", "Awakened Arsenal", "Evolve any weapon to EVO", 20),
-        TrophyDef("frenzy", "Overdrive", "Grab a Frenzy or Giant orb", 12),
-        TrophyDef("wave10", "Apex Legend", "Clear Wave 10", 25),
-        TrophyDef("relics", "Relic Collector", "Hold 4+ Relics in a run", 20),
+        TrophyDef("goblin", "Goblin Hunter", "Catch a Golden Loot Goblin", 8),
+        TrophyDef("evolve", "Awakened Arsenal", "Evolve any weapon to EVO", 10),
+        TrophyDef("frenzy", "Overdrive", "Grab a Frenzy or Giant orb", 6),
+        TrophyDef("wave10", "Apex Legend", "Clear Wave 10", 15),
+        TrophyDef("relics", "Relic Collector", "Hold 4+ Relics in a run", 10),
     )
 
     // Exact 31-monster roster from Nexi's Playground spec (6 originals + 25 biome monsters)
@@ -158,30 +187,30 @@ object GameCatalog {
     )
 
     val allRelics = listOf(
-        RelicDef("phoenix", "Phoenix Feather", "Revive once at 35% HP + fire blast", Rarity.EPIC, 46, "phoenix", 0xFFFF6B35, unlockCost = 70),
-        RelicDef("storm_heart", "Storm Heart", "Auto-zaps 3 foes every 6.5s", Rarity.RARE, 38, "bolt", 0xFF38BDF8, unlockCost = 45),
-        RelicDef("frost_ring", "Frost Nova Ring", "Freezes nearby foes when hit", Rarity.RARE, 36, "snowflake", 0xFF7DD3FC, unlockCost = 40),
+        RelicDef("phoenix", "Phoenix Feather", "Revive once at 35% HP + fire blast", Rarity.EPIC, 46, "phoenix", 0xFFFF6B35, unlockCost = 420),
+        RelicDef("storm_heart", "Storm Heart", "Auto-zaps 3 foes every 6.5s", Rarity.RARE, 38, "bolt", 0xFF38BDF8, unlockCost = 250),
+        RelicDef("frost_ring", "Frost Nova Ring", "Freezes nearby foes when hit", Rarity.RARE, 36, "snowflake", 0xFF7DD3FC, unlockCost = 220),
         RelicDef("thorns", "Thorns Carapace", "Reflects 110% DMG • +5% Armor", Rarity.UNCOMMON, 32, "shield", 0xFF4ADE80, unlockCost = 0),
-        RelicDef("chalice", "Vampiric Chalice", "Heal 4% HP per 12 KOs • +3% Steal", Rarity.RARE, 38, "heart", 0xFFFF4D6D, unlockCost = 45),
+        RelicDef("chalice", "Vampiric Chalice", "Heal 4% HP per 12 KOs • +3% Steal", Rarity.RARE, 38, "heart", 0xFFFF4D6D, unlockCost = 250),
         RelicDef("idol", "Coin Magnet Idol", "1.5x Magnet Range • +15% Gold", Rarity.UNCOMMON, 32, "magnet", 0xFFFDE047, unlockCost = 0),
-        RelicDef("overclock", "Overclock Gear", "-12% Cooldowns • +8% Atk Spd", Rarity.RARE, 40, "speed", 0xFF22D3EE, unlockCost = 50),
-        RelicDef("meteor_totem", "Meteor Totem", "Drops explosive meteor every 8s", Rarity.EPIC, 45, "fire", 0xFFFB923C, unlockCost = 65),
-        RelicDef("titan_knuckle", "Titan Knuckle", "+22% KB • +12% Size • +10% DMG", Rarity.UNCOMMON, 36, "hammer", 0xFFC084FC, unlockCost = 35),
+        RelicDef("overclock", "Overclock Gear", "-12% Cooldowns • +8% Atk Spd", Rarity.RARE, 40, "speed", 0xFF22D3EE, unlockCost = 280),
+        RelicDef("meteor_totem", "Meteor Totem", "Drops explosive meteor every 8s", Rarity.EPIC, 45, "fire", 0xFFFB923C, unlockCost = 380),
+        RelicDef("titan_knuckle", "Titan Knuckle", "+22% KB • +12% Size • +10% DMG", Rarity.UNCOMMON, 36, "hammer", 0xFFC084FC, unlockCost = 190),
         RelicDef("clover", "Lucky Clover", "+18% Luck • +7% Crit Chance", Rarity.UNCOMMON, 34, "star", 0xFF84CC16, unlockCost = 0),
-        RelicDef("hourglass", "Chrono Hourglass", "Dash freezes nearby foes briefly", Rarity.EPIC, 42, "hourglass", 0xFFA78BFA, unlockCost = 60),
-        RelicDef("golden_crown", "Golden Crown", "+25% XP & Gold • Bonus Elite loot", Rarity.EPIC, 48, "crown", 0xFFFBBF24, unlockCost = 75),
-        RelicDef("blood_fang", "Crimson Fang", "+25% Crit DMG • +10% vs Elites", Rarity.UNCOMMON, 34, "fang", 0xFFEF4444, unlockCost = 30),
-        RelicDef("wind_anklet", "Gale Anklet", "+12% Move Spd • -14% Dash CD", Rarity.UNCOMMON, 32, "run", 0xFF34D399, unlockCost = 25),
-        RelicDef("venom_vial", "Venom Vial", "Toxic cloud burst on KOs", Rarity.RARE, 38, "poison", 0xFF84CC16, unlockCost = 40),
-        RelicDef("mirror_prism", "Mirror Prism", "15% chance hits chain lightning", Rarity.RARE, 40, "prism", 0xFFE879F9, unlockCost = 50),
-        RelicDef("war_drum", "War Drum", "2s Frenzy per wave • +6% Atk Spd", Rarity.RARE, 38, "drum", 0xFFF59E0B, unlockCost = 45),
-        RelicDef("aegis_core", "Aegis Core", "+1 Max Shield • Faster recharge", Rarity.EPIC, 46, "aegis", 0xFF60A5FA, unlockCost = 65),
-        RelicDef("ember_boots", "Ember Boots", "Dash leaves burning fire blast", Rarity.UNCOMMON, 35, "ember", 0xFFF97316, unlockCost = 30),
-        RelicDef("gravity_well", "Gravity Well", "Pulls & crushes foes every 9s", Rarity.EPIC, 44, "gravity", 0xFF8B5CF6, unlockCost = 65),
-        RelicDef("scholar_tome", "Scholar's Tome", "+20% XP Gain • +12% Magnet", Rarity.RARE, 36, "book", 0xFF38BDF8, unlockCost = 35),
-        RelicDef("medkit", "Field Medkit", "+25 Max HP • +1.5 HP/s Regen", Rarity.UNCOMMON, 34, "medkit", 0xFF2DD4BF, unlockCost = 30),
-        RelicDef("golden_dice", "Loaded Dice", "+25% Luck • Bonus crate gold", Rarity.RARE, 38, "dice", 0xFFFACC15, unlockCost = 40),
-        RelicDef("sun_dial", "Solar Sundial", "Solar wave on Slam • -10% Slam CD", Rarity.EPIC, 46, "sun", 0xFFFBBF24, unlockCost = 70),
+        RelicDef("hourglass", "Chrono Hourglass", "Dash freezes nearby foes briefly", Rarity.EPIC, 42, "hourglass", 0xFFA78BFA, unlockCost = 340),
+        RelicDef("golden_crown", "Golden Crown", "+25% XP & Gold • Bonus Elite loot", Rarity.EPIC, 48, "crown", 0xFFFBBF24, unlockCost = 460),
+        RelicDef("blood_fang", "Crimson Fang", "+25% Crit DMG • +10% vs Elites", Rarity.UNCOMMON, 34, "fang", 0xFFEF4444, unlockCost = 160),
+        RelicDef("wind_anklet", "Gale Anklet", "+12% Move Spd • -14% Dash CD", Rarity.UNCOMMON, 32, "run", 0xFF34D399, unlockCost = 130),
+        RelicDef("venom_vial", "Venom Vial", "Toxic cloud burst on KOs", Rarity.RARE, 38, "poison", 0xFF84CC16, unlockCost = 220),
+        RelicDef("mirror_prism", "Mirror Prism", "15% chance hits chain lightning", Rarity.RARE, 40, "prism", 0xFFE879F9, unlockCost = 280),
+        RelicDef("war_drum", "War Drum", "2s Frenzy per wave • +6% Atk Spd", Rarity.RARE, 38, "drum", 0xFFF59E0B, unlockCost = 250),
+        RelicDef("aegis_core", "Aegis Core", "+1 Max Shield • Faster recharge", Rarity.EPIC, 46, "aegis", 0xFF60A5FA, unlockCost = 380),
+        RelicDef("ember_boots", "Ember Boots", "Dash leaves burning fire blast", Rarity.UNCOMMON, 35, "ember", 0xFFF97316, unlockCost = 160),
+        RelicDef("gravity_well", "Gravity Well", "Pulls & crushes foes every 9s", Rarity.EPIC, 44, "gravity", 0xFF8B5CF6, unlockCost = 380),
+        RelicDef("scholar_tome", "Scholar's Tome", "+20% XP Gain • +12% Magnet", Rarity.RARE, 36, "book", 0xFF38BDF8, unlockCost = 190),
+        RelicDef("medkit", "Field Medkit", "+25 Max HP • +1.5 HP/s Regen", Rarity.UNCOMMON, 34, "medkit", 0xFF2DD4BF, unlockCost = 160),
+        RelicDef("golden_dice", "Loaded Dice", "+25% Luck • Bonus crate gold", Rarity.RARE, 38, "dice", 0xFFFACC15, unlockCost = 220),
+        RelicDef("sun_dial", "Solar Sundial", "Solar wave on Slam • -10% Slam CD", Rarity.EPIC, 46, "sun", 0xFFFBBF24, unlockCost = 420),
     )
 
     fun pickEnemyDef(wave: Int, rng: Random): MonsterDef {
@@ -266,6 +295,23 @@ object GameCatalog {
     fun waveSpawnCount(wave: Int): Int {
         val idx = (wave - 1).coerceAtLeast(0)
         return 50 + idx * 18
+    }
+
+    /** Continuous 1-based wave number across all floors so scaling never resets on a new floor. */
+    fun cumulativeWaveNumber(floor: Int, subWave: Int): Int {
+        val fIdx = (floor - 1).coerceAtLeast(0)
+        val wIdx = (subWave - 1).coerceIn(0, PlaygroundWorld.WAVES_PER_STAGE - 1)
+        return fIdx * PlaygroundWorld.WAVES_PER_STAGE + wIdx + 1
+    }
+
+    fun stageSubWaveSpawnCount(floor: Int, subWave: Int): Int {
+        val totalWaveIdx = (cumulativeWaveNumber(floor, subWave) - 1).coerceAtLeast(0)
+        return 50 + totalWaveIdx * 10
+    }
+
+    fun stageSubWaveDuration(floor: Int, subWave: Int): Float {
+        val totalWaveIdx = (cumulativeWaveNumber(floor, subWave) - 1).coerceAtLeast(0)
+        return (28f + totalWaveIdx * 2f).coerceAtMost(55f)
     }
 
     fun waveDuration(wave: Int): Float = 60f

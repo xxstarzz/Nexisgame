@@ -177,7 +177,7 @@ fun GameHud(
         val mins = secsLeft / 60
         val secs = secsLeft % 60
         val clockText = "$mins:${secs.toString().padStart(2, '0')}"
-        val waveDur = GameCatalog.waveDuration(hud.wave).coerceAtLeast(1f)
+        val waveDur = GameCatalog.stageSubWaveDuration(hud.wave, hud.stageWave).coerceAtLeast(1f)
         val waveProg = (1f - hud.waveTimeRemaining / waveDur).coerceIn(0f, 1f)
 
         Column(
@@ -216,7 +216,7 @@ fun GameHud(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     ) {
-                        WaveClockBadge(wave = hud.wave, clockText = clockText, secsLeft = secsLeft, waveProg = waveProg)
+                        WaveClockBadge(hud = hud, clockText = clockText, secsLeft = secsLeft, waveProg = waveProg)
                         Spacer(Modifier.height(4.dp))
                         BiomeAndThreatRow(hud = hud)
                         ActiveBuffsRow(hud = hud)
@@ -241,11 +241,10 @@ fun GameHud(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     WaveClockCompactPill(
-                        wave = hud.wave,
+                        hud = hud,
                         clockText = clockText,
                         secsLeft = secsLeft,
                         waveProg = waveProg,
-                        threatMult = hud.threatMult,
                     )
                     HudActionIcons(
                         hud = hud,
@@ -437,22 +436,22 @@ fun GameHud(
 
 @Composable
 private fun WaveClockCompactPill(
-    wave: Int,
+    hud: HudSnapshot,
     clockText: String,
     secsLeft: Int,
     waveProg: Float,
-    threatMult: Float,
 ) {
+    val themeAccent = Color(hud.floorThemeAccentHex)
     val threatColor = when {
-        threatMult >= 2.5f -> ChiliRed
-        threatMult >= 1.6f -> AmberGold
+        hud.mobDamageTier >= 2 || hud.threatMult >= 2.5f -> ChiliRed
+        hud.mobDamageTier >= 1 || hud.threatMult >= 1.6f -> AmberGold
         else -> NexiCyan
     }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(SurfacePlum.copy(alpha = 0.92f))
-            .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
+            .border(2.dp, if (hud.portalOpen) NexiCyan else themeAccent, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -463,30 +462,43 @@ private fun WaveClockCompactPill(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "W$wave",
-                    color = AmberGold,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 13.sp),
+                    text = "F${hud.wave} • W${hud.stageWave}/${hud.wavesPerStage}",
+                    color = themeAccent,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 12.sp),
                 )
                 Text(
-                    text = clockText,
-                    color = if (secsLeft <= 10) ChiliRed else CreamParchment,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 16.sp),
+                    text = if (!hud.portalLocked) "OPEN!" else clockText,
+                    color = when {
+                        !hud.portalLocked -> NexiCyan
+                        secsLeft <= 8 -> ChiliRed
+                        else -> CreamParchment
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 14.sp),
                 )
             }
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .width(72.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(InkDark),
+            Spacer(Modifier.height(3.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(waveProg)
-                        .height(4.dp)
-                        .background(AmberGold),
-                )
+                for (wIdx in 0 until hud.wavesPerStage) {
+                    val cleared = wIdx < hud.stageWavesCleared
+                    val active = wIdx == hud.stageWavesCleared && hud.portalLocked
+                    Box(
+                        modifier = Modifier
+                            .width(15.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(InkDark),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(if (cleared) 1f else if (active) waveProg else 0f)
+                                .height(4.dp)
+                                .background(if (cleared) AmberGold else themeAccent),
+                        )
+                    }
+                }
             }
         }
         Row(
@@ -494,14 +506,14 @@ private fun WaveClockCompactPill(
                 .testTag("hud_threat_pill")
                 .clip(CircleShape)
                 .background(InkDark.copy(alpha = 0.85f))
-                .border(1.dp, threatColor.copy(alpha = 0.7f), CircleShape)
+                .border(1.dp, threatColor.copy(alpha = 0.75f), CircleShape)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Icon(Icons.Rounded.Whatshot, null, tint = threatColor, modifier = Modifier.size(11.dp))
             Text(
-                text = "x${"%.1f".format(threatMult)}",
+                text = if (hud.mobDamageTier >= 1) "DMG x${"%.2f".format(hud.mobDamageMult)}" else "x${"%.1f".format(hud.threatMult)}",
                 color = threatColor,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
             )
@@ -511,11 +523,12 @@ private fun WaveClockCompactPill(
 
 @Composable
 private fun WaveClockBadge(
-    wave: Int,
+    hud: HudSnapshot,
     clockText: String,
     secsLeft: Int,
     waveProg: Float,
 ) {
+    val themeAccent = Color(hud.floorThemeAccentHex)
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
@@ -524,34 +537,49 @@ private fun WaveClockBadge(
                     colors = listOf(Color(0xFF282047), SurfacePlum.copy(alpha = 0.94f)),
                 ),
             )
-            .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
+            .border(2.dp, if (!hud.portalLocked) NexiCyan else themeAccent, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 5.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "WAVE $wave",
-                color = AmberGold,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                text = "FLOOR ${hud.wave} • ${hud.floorThemeName.uppercase()}",
+                color = themeAccent,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = clockText,
-                color = if (secsLeft <= 10) ChiliRed else CreamParchment,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.ExtraBold),
+                text = if (!hud.portalLocked) "PORTAL OPEN!" else "WAVE ${hud.stageWave}/${hud.wavesPerStage} • $clockText",
+                color = when {
+                    !hud.portalLocked -> NexiCyan
+                    secsLeft <= 8 -> ChiliRed
+                    else -> CreamParchment
+                },
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold),
             )
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .width(64.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(InkDark),
+            Spacer(Modifier.height(3.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(waveProg)
-                        .height(4.dp)
-                        .background(AmberGold),
-                )
+                for (wIdx in 0 until hud.wavesPerStage) {
+                    val cleared = wIdx < hud.stageWavesCleared
+                    val active = wIdx == hud.stageWavesCleared && hud.portalLocked
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(4.5.dp)
+                            .clip(CircleShape)
+                            .background(InkDark),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(if (cleared) 1f else if (active) waveProg else 0f)
+                                .height(4.5.dp)
+                                .background(if (cleared) AmberGold else themeAccent),
+                        )
+                    }
+                }
             }
         }
     }
@@ -580,9 +608,9 @@ private fun BiomeAndThreatRow(hud: HudSnapshot) {
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 )
             }
-            val threatColor = when {
-                hud.threatMult >= 2.5f -> ChiliRed
-                hud.threatMult >= 1.6f -> AmberGold
+            val dmgColor = when {
+                hud.mobDamageTier >= 2 -> ChiliRed
+                hud.mobDamageTier >= 1 -> AmberGold
                 else -> NexiCyan
             }
             Row(
@@ -590,46 +618,63 @@ private fun BiomeAndThreatRow(hud: HudSnapshot) {
                     .testTag("hud_threat_pill")
                     .clip(CircleShape)
                     .background(Color(0xFF0C0F21).copy(alpha = 0.88f))
-                    .border(1.dp, threatColor.copy(alpha = 0.75f), CircleShape)
+                    .border(1.dp, dmgColor.copy(alpha = 0.75f), CircleShape)
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(Icons.Rounded.Whatshot, null, tint = threatColor, modifier = Modifier.size(11.dp))
+                Icon(Icons.Rounded.Whatshot, null, tint = dmgColor, modifier = Modifier.size(11.dp))
                 Text(
-                    text = "x${"%.1f".format(hud.threatMult)}",
-                    color = threatColor,
+                    text = if (hud.mobDamageTier >= 1) "MOB DMG x${"%.2f".format(hud.mobDamageMult)}" else "MOB DMG x1.0",
+                    color = dmgColor,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                 )
             }
         }
-        if (hud.biomePerk.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = hud.biomePerk,
-                color = CreamParchment.copy(alpha = 0.88f),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-            )
+        val wavesLeft = (hud.wavesPerStage - hud.stageWavesCleared).coerceAtLeast(0)
+        val objectiveText = when {
+            !hud.portalLocked -> "5/5 Waves Clear! Enter Middle Portal → Floor ${hud.wave + 1}"
+            hud.bossLocked && hud.stageWave == hud.wavesPerStage -> "Defeat the Floor Boss to unlock Portal"
+            else -> "Portal Sealed • Clear $wavesLeft more wave${if (wavesLeft == 1) "" else "s"} (${hud.stageWavesCleared}/${hud.wavesPerStage})"
         }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = objectiveText,
+            color = if (!hud.portalLocked) NexiCyan else if (hud.bossLocked && hud.stageWave == hud.wavesPerStage) ChiliRed else CreamParchment.copy(alpha = 0.90f),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = if (!hud.portalLocked) FontWeight.Bold else FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun BiomeBannerChip(hud: HudSnapshot) {
+    val themeAccent = Color(hud.floorThemeAccentHex)
+    val chipColor = when {
+        !hud.portalLocked -> NexiCyan
+        hud.bossLocked && hud.stageWave == hud.wavesPerStage -> ChiliRed
+        else -> themeAccent
+    }
+    val label = when {
+        !hud.portalLocked -> "${hud.floorThemeName} • Portal Open!"
+        hud.bossLocked && hud.stageWave == hud.wavesPerStage -> "${hud.floorThemeName} • Defeat Boss"
+        else -> "${hud.floorThemeName} • Portal ${hud.stageWavesCleared}/${hud.wavesPerStage} Waves"
+    }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF0C0F21).copy(alpha = 0.84f))
-            .border(1.dp, NexiCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .border(1.dp, chipColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(Icons.Rounded.Explore, null, tint = NexiCyan, modifier = Modifier.size(12.dp))
+        Icon(Icons.Rounded.Explore, null, tint = chipColor, modifier = Modifier.size(12.dp))
         Text(
-            text = if (hud.biomePerk.isNotBlank()) "${hud.biomeName} • ${hud.biomePerk}" else hud.biomeName,
-            color = CreamParchment,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            text = label,
+            color = if (hud.portalOpen) NexiCyan else CreamParchment,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = if (hud.portalOpen) FontWeight.Bold else FontWeight.Normal),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
