@@ -90,10 +90,11 @@ internal fun computeHeroRigPose(
     val swingSign = engine.heroSwingSign
     val breath = sin(engine.worldTime * 3.8f) * u * 0.03f * (1f - move)
 
+    val pelvicList = sin(phase) * u * 0.035f * move
     val hipY = torsoY + u * 0.34f
     val shoulderY = torsoY - u * 0.04f + breath
-    val leftHip = Offset(drawX - u * 0.22f, hipY)
-    val rightHip = Offset(drawX + u * 0.22f, hipY)
+    val leftHip = Offset(drawX - u * 0.22f, hipY - pelvicList)
+    val rightHip = Offset(drawX + u * 0.22f, hipY + pelvicList)
     val leftShoulder = Offset(drawX - u * 0.44f, shoulderY)
     val rightShoulder = Offset(drawX + u * 0.44f, shoulderY)
 
@@ -142,15 +143,17 @@ internal fun computeHeroRigPose(
         }
 
         else -> {
-            // Crisp running stride with knee bend & foot lift (blends smoothly to idle)
-            val strideX = sin(phase) * u * 0.36f * move
+            // Crisp running stride with knee bend, stance cushioning & foot lift (blends smoothly to idle)
+            val strideX = sin(phase) * u * 0.38f * move
             val strideY = sin(phase) * u * 0.08f * move
-            val lLift = (-cos(phase)).coerceAtLeast(0f) * u * 0.24f * move
-            val rLift = (cos(phase)).coerceAtLeast(0f) * u * 0.24f * move
+            val lLift = (-cos(phase)).coerceAtLeast(0f) * u * 0.26f * move
+            val rLift = (cos(phase)).coerceAtLeast(0f) * u * 0.26f * move
+            val stanceBendL = (cos(phase)).coerceAtLeast(0f) * u * 0.05f * move
+            val stanceBendR = (-cos(phase)).coerceAtLeast(0f) * u * 0.05f * move
             val idleStance = (1f - move) * u * 0.07f
             leftKnee = Offset(
                 leftHip.x + strideX * 0.55f - idleStance + facingX * u * 0.04f,
-                leftHip.y + u * 0.29f - lLift * 0.7f,
+                leftHip.y + u * 0.29f - lLift * 0.7f + stanceBendL * 0.6f,
             )
             leftFoot = Offset(
                 leftHip.x + strideX - idleStance,
@@ -158,14 +161,15 @@ internal fun computeHeroRigPose(
             )
             rightKnee = Offset(
                 rightHip.x - strideX * 0.55f + idleStance + facingX * u * 0.04f,
-                rightHip.y + u * 0.29f - rLift * 0.7f,
+                rightHip.y + u * 0.29f - rLift * 0.7f + stanceBendR * 0.6f,
             )
             rightFoot = Offset(
                 rightHip.x - strideX + idleStance,
                 rightHip.y + u * 0.56f - rLift - strideY,
             )
-            footPitchL = sin(phase) * 18f * move
-            footPitchR = -sin(phase) * 18f * move
+            // Articulated foot pitch: push-off angle -> swing -> flat plant
+            footPitchL = (sin(phase) * 20f - lLift / (u * 0.26f + 0.001f) * 12f) * move
+            footPitchR = (-sin(phase) * 20f - rLift / (u * 0.26f + 0.001f) * 12f) * move
         }
     }
 
@@ -179,7 +183,7 @@ internal fun computeHeroRigPose(
     var castOrbRight: Offset? = null
     var leftInFront = false
     var rightInFront = true
-    var torsoLeanDeg = facingX * 9f * move
+    var torsoLeanDeg = facingX * (9f + 6f * move) * move
     var heldUseRight = facingX >= -0.1f
     val aimDeg = aim * 180f / PI.toFloat()
     var heldWeaponDeg = if (heldUseRight) 42f else -42f
@@ -340,8 +344,8 @@ internal fun computeHeroRigPose(
 
         else -> {
             // Athletic weapon-type-aware combat hold + pumping off-hand during run/idle
-            val pump = cos(phase) * u * 0.26f * move
-            val pumpLift = sin(phase) * u * 0.07f * move
+            val pump = cos(phase) * u * 0.32f * move
+            val pumpLift = sin(phase).coerceAtLeast(0f) * u * 0.10f * move
             val sway = sin(engine.worldTime * 3.4f) * u * 0.045f * (1f - move)
             val primaryType = engine.weapons.firstOrNull()?.type
             val holdRight = facingX >= -0.1f

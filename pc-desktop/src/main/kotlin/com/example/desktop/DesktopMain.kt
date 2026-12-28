@@ -62,7 +62,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
@@ -343,6 +345,7 @@ fun main(args: Array<String>) {
         )
 
         var showMinimap by remember { mutableStateOf(true) }
+        var showPauseSettingsDialog by remember { mutableStateOf(false) }
         var mouseAimPos by remember { mutableStateOf<Offset?>(null) }
         val pressedMoveKeys = remember { mutableSetOf<Key>() }
         val heldActionKeys = remember { mutableSetOf<Key>() }
@@ -396,6 +399,8 @@ fun main(args: Array<String>) {
             controller?.engine?.apply {
                 moveInputX = 0f
                 moveInputZ = 0f
+                manualAimHeld = false
+                mouseAimActive = false
             }
         }
 
@@ -462,6 +467,31 @@ fun main(args: Array<String>) {
                     active.engine.skipMusicTrack()
                     true
                 }
+                Key.K -> {
+                    if (hud.screen == GameScreen.PLAYING) {
+                        val next = active.engine.toggleAutoAim()
+                        active.recordsStore.setAutoAim(next)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key.Equals, Key.NumPadAdd -> {
+                    if (hud.screen == GameScreen.PLAYING) {
+                        active.engine.adjustCameraZoom(-0.85f)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key.Minus, Key.NumPadSubtract -> {
+                    if (hud.screen == GameScreen.PLAYING) {
+                        active.engine.adjustCameraZoom(0.85f)
+                        true
+                    } else {
+                        false
+                    }
+                }
                 Key.Tab -> {
                     if (hud.screen != GameScreen.TITLE) {
                         showMinimap = !showMinimap
@@ -470,18 +500,58 @@ fun main(args: Array<String>) {
                         false
                     }
                 }
-                Key.Escape, Key.P -> when (hud.screen) {
+                Key.Escape -> when {
+                    showPauseSettingsDialog -> {
+                        showPauseSettingsDialog = false
+                        true
+                    }
+                    hud.screen == GameScreen.PLAYING -> {
+                        active.engine.pauseGame()
+                        true
+                    }
+                    hud.screen == GameScreen.PAUSED -> {
+                        active.engine.resumeGame()
+                        true
+                    }
+                    hud.screen == GameScreen.GAME_OVER || hud.screen == GameScreen.VICTORY -> {
+                        active.engine.returnToTitle()
+                        true
+                    }
+                    else -> false
+                }
+                Key.P -> when (hud.screen) {
                     GameScreen.PLAYING -> {
                         active.engine.pauseGame()
                         true
                     }
                     GameScreen.PAUSED -> {
+                        showPauseSettingsDialog = false
                         active.engine.resumeGame()
                         true
                     }
                     else -> false
                 }
-                Key.Spacebar, Key.ShiftLeft, Key.ShiftRight -> {
+                Key.Spacebar -> when (hud.screen) {
+                    GameScreen.PLAYING -> {
+                        active.engine.triggerDash()
+                        true
+                    }
+                    GameScreen.SHOP -> {
+                        active.engine.startNextWaveFromShop()
+                        true
+                    }
+                    GameScreen.PAUSED -> {
+                        showPauseSettingsDialog = false
+                        active.engine.resumeGame()
+                        true
+                    }
+                    GameScreen.GAME_OVER, GameScreen.VICTORY -> {
+                        active.engine.startNewRun(hud.hero)
+                        true
+                    }
+                    else -> false
+                }
+                Key.ShiftLeft, Key.ShiftRight -> {
                     if (hud.screen == GameScreen.PLAYING) {
                         active.engine.triggerDash()
                         true
@@ -497,25 +567,58 @@ fun main(args: Array<String>) {
                         false
                     }
                 }
-                Key.One, Key.NumPad1 -> {
-                    if (hud.screen == GameScreen.LEVEL_UP || hud.screen == GameScreen.SHRINE_BLESSING) {
+                Key.One, Key.NumPad1 -> when (hud.screen) {
+                    GameScreen.LEVEL_UP, GameScreen.SHRINE_BLESSING -> {
                         hud.draftChoices.getOrNull(0)?.let { active.engine.selectDraftCard(it) }
                         true
-                    } else {
-                        false
                     }
+                    GameScreen.SHOP -> {
+                        hud.shopOffers.getOrNull(0)?.let { active.engine.buyShopOffer(it.id) }
+                        true
+                    }
+                    else -> false
                 }
-                Key.Two, Key.NumPad2 -> {
-                    if (hud.screen == GameScreen.LEVEL_UP || hud.screen == GameScreen.SHRINE_BLESSING) {
+                Key.Two, Key.NumPad2 -> when (hud.screen) {
+                    GameScreen.LEVEL_UP, GameScreen.SHRINE_BLESSING -> {
                         hud.draftChoices.getOrNull(1)?.let { active.engine.selectDraftCard(it) }
+                        true
+                    }
+                    GameScreen.SHOP -> {
+                        hud.shopOffers.getOrNull(1)?.let { active.engine.buyShopOffer(it.id) }
+                        true
+                    }
+                    else -> false
+                }
+                Key.Three, Key.NumPad3 -> when (hud.screen) {
+                    GameScreen.LEVEL_UP, GameScreen.SHRINE_BLESSING -> {
+                        hud.draftChoices.getOrNull(2)?.let { active.engine.selectDraftCard(it) }
+                        true
+                    }
+                    GameScreen.SHOP -> {
+                        hud.shopOffers.getOrNull(2)?.let { active.engine.buyShopOffer(it.id) }
+                        true
+                    }
+                    else -> false
+                }
+                Key.Four, Key.NumPad4 -> {
+                    if (hud.screen == GameScreen.SHOP) {
+                        hud.shopOffers.getOrNull(3)?.let { active.engine.buyShopOffer(it.id) }
                         true
                     } else {
                         false
                     }
                 }
-                Key.Three, Key.NumPad3 -> {
-                    if (hud.screen == GameScreen.LEVEL_UP || hud.screen == GameScreen.SHRINE_BLESSING) {
-                        hud.draftChoices.getOrNull(2)?.let { active.engine.selectDraftCard(it) }
+                Key.Five, Key.NumPad5 -> {
+                    if (hud.screen == GameScreen.SHOP) {
+                        hud.shopOffers.getOrNull(4)?.let { active.engine.buyShopOffer(it.id) }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key.Six, Key.NumPad6 -> {
+                    if (hud.screen == GameScreen.SHOP) {
+                        hud.shopOffers.getOrNull(5)?.let { active.engine.buyShopOffer(it.id) }
                         true
                     } else {
                         false
@@ -524,6 +627,27 @@ fun main(args: Array<String>) {
                 Key.R -> when (hud.screen) {
                     GameScreen.SHOP -> {
                         active.engine.rerollShop()
+                        true
+                    }
+                    GameScreen.PAUSED -> {
+                        showPauseSettingsDialog = false
+                        active.engine.startNewRun(hud.hero)
+                        true
+                    }
+                    GameScreen.GAME_OVER, GameScreen.VICTORY -> {
+                        active.engine.startNewRun(hud.hero)
+                        true
+                    }
+                    else -> false
+                }
+                Key.H -> when (hud.screen) {
+                    GameScreen.PAUSED -> {
+                        showPauseSettingsDialog = false
+                        active.engine.returnToTitle()
+                        true
+                    }
+                    GameScreen.GAME_OVER, GameScreen.VICTORY -> {
+                        active.engine.returnToTitle()
                         true
                     }
                     else -> false
@@ -535,6 +659,15 @@ fun main(args: Array<String>) {
                     }
                     GameScreen.SHOP -> {
                         active.engine.startNextWaveFromShop()
+                        true
+                    }
+                    GameScreen.PAUSED -> {
+                        showPauseSettingsDialog = false
+                        active.engine.resumeGame()
+                        true
+                    }
+                    GameScreen.GAME_OVER, GameScreen.VICTORY -> {
+                        active.engine.startNewRun(hud.hero)
                         true
                     }
                     else -> false
@@ -599,12 +732,18 @@ fun main(args: Array<String>) {
                         NexisDesktopContent(
                             controller = activeController,
                             showMinimap = showMinimap,
+                            isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                            onToggleFullscreen = ::toggleFullscreen,
+                            showPauseSettingsDialog = showPauseSettingsDialog,
+                            onShowPauseSettingsDialogChange = { showPauseSettingsDialog = it },
                             mouseAimPos = mouseAimPos,
                             onMouseAimChanged = { mouseAimPos = it },
                             onClearMoveKeys = {
                                 pressedMoveKeys.clear()
                                 activeController.engine.moveInputX = 0f
                                 activeController.engine.moveInputZ = 0f
+                                activeController.engine.manualAimHeld = false
+                                activeController.engine.mouseAimActive = false
                                 mouseAimPos = null
                             },
                         )
@@ -828,6 +967,10 @@ private fun DesktopLoadingScreen(
 fun NexisDesktopContent(
     controller: DesktopGameController,
     showMinimap: Boolean,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    showPauseSettingsDialog: Boolean,
+    onShowPauseSettingsDialogChange: (Boolean) -> Unit,
     mouseAimPos: Offset?,
     onMouseAimChanged: (Offset?) -> Unit,
     onClearMoveKeys: () -> Unit,
@@ -840,7 +983,6 @@ fun NexisDesktopContent(
     val discordAppId by controller.discordPresence.clientId.collectAsState()
 
     val frameTickState = remember { mutableLongStateOf(0L) }
-    var showPauseSettingsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(records) {
         engine.applyRecords(records)
@@ -903,16 +1045,27 @@ fun NexisDesktopContent(
                                 when (event.type) {
                                     PointerEventType.Move, PointerEventType.Enter -> {
                                         if (pos != null) onMouseAimChanged(pos)
+                                        engine.manualAimHeld = event.buttons.isPrimaryPressed
                                     }
                                     PointerEventType.Exit -> {
                                         onMouseAimChanged(null)
+                                        engine.manualAimHeld = false
                                     }
                                     PointerEventType.Press -> {
+                                        if (pos != null) onMouseAimChanged(pos)
+                                        engine.manualAimHeld = event.buttons.isPrimaryPressed
                                         if (event.buttons.isSecondaryPressed) {
-                                            if (pos != null) onMouseAimChanged(pos)
                                             engine.triggerSlam()
                                             event.changes.forEach { it.consume() }
                                         }
+                                        if (event.buttons.isTertiaryPressed) {
+                                            engine.resetCameraZoom()
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                    PointerEventType.Release -> {
+                                        engine.manualAimHeld = event.buttons.isPrimaryPressed
+                                        if (pos != null) onMouseAimChanged(pos)
                                     }
                                     else -> Unit
                                 }
@@ -976,6 +1129,8 @@ fun NexisDesktopContent(
                     discordStatus = discordStatus,
                     discordAppId = discordAppId,
                     onSaveDiscordAppId = { controller.discordPresence.saveClientId(it) },
+                    isFullscreen = isFullscreen,
+                    onToggleFullscreen = onToggleFullscreen,
                 )
             }
 
@@ -986,6 +1141,7 @@ fun NexisDesktopContent(
                     choices = hud.draftChoices,
                     accent = AmberGold,
                     onPick = { engine.selectDraftCard(it) },
+                    showKeyHints = hud.controlMode == "pc" || hud.showKeyHints,
                 )
             }
 
@@ -996,6 +1152,7 @@ fun NexisDesktopContent(
                     choices = hud.draftChoices,
                     accent = NexiCyan,
                     onPick = { engine.selectDraftCard(it) },
+                    showKeyHints = hud.controlMode == "pc" || hud.showKeyHints,
                 )
             }
 
@@ -1015,7 +1172,7 @@ fun NexisDesktopContent(
                     onResume = { engine.resumeGame() },
                     onRestart = { engine.startNewRun(hud.hero) },
                     onHome = { engine.returnToTitle() },
-                    onOpenSettings = { showPauseSettingsDialog = true },
+                    onOpenSettings = { onShowPauseSettingsDialogChange(true) },
                 )
             }
 
@@ -1051,7 +1208,9 @@ fun NexisDesktopContent(
                 discordStatus = discordStatus,
                 discordAppId = discordAppId,
                 onSaveDiscordAppId = { controller.discordPresence.saveClientId(it) },
-                onDismiss = { showPauseSettingsDialog = false },
+                isFullscreen = isFullscreen,
+                onToggleFullscreen = onToggleFullscreen,
+                onDismiss = { onShowPauseSettingsDialogChange(false) },
             )
         }
     }

@@ -15,6 +15,8 @@ internal fun GameEngine.executeHeroAbility() {
     val dmgMult = effectiveDmgMult()
     val kbMult = effectiveKnockback()
     val col = hero.abilityColorHex
+    val manualAim = mouseAimActive && (!autoAim || manualAimHeld)
+    val aimHeading = if (manualAim) mouseAimAngle else playerFacing
 
     when (hero) {
         HeroType.NEXI -> {
@@ -76,7 +78,7 @@ internal fun GameEngine.executeHeroAbility() {
             val kb = 6f * kbMult
             val count = 12
             for (i in 0 until count) {
-                val a = (i.toFloat() / count) * (2f * PI.toFloat()) + playerFacing
+                val a = (i.toFloat() / count) * (2f * PI.toFloat()) + aimHeading
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 18.5f, cos(a) * 18.5f, dmg, kb, false, col, 12.0f * aoe, life = 1.05f)
                 )
@@ -115,10 +117,16 @@ internal fun GameEngine.executeHeroAbility() {
         HeroType.FOX -> {
             val dmg = 24f * dmgMult
             val kb = 8f * kbMult
-            val nearest = enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(4)
-            val baseAng = if (nearest.isNotEmpty()) atan2(nearest.first().x - playerX, nearest.first().z - playerZ) else playerFacing
+            val nearest = if (manualAim) emptyList() else enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(4)
+            val baseAng = if (nearest.isNotEmpty()) atan2(nearest.first().x - playerX, nearest.first().z - playerZ) else aimHeading
             for (i in 0 until 4) {
-                val a = if (i < nearest.size) atan2(nearest[i].x - playerX, nearest[i].z - playerZ) else baseAng + i * (PI.toFloat() / 2f)
+                val a = if (manualAim) {
+                    aimHeading + (i - 1.5f) * 0.16f
+                } else if (i < nearest.size) {
+                    atan2(nearest[i].x - playerX, nearest[i].z - playerZ)
+                } else {
+                    baseAng + i * (PI.toFloat() / 2f)
+                }
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 16.5f, cos(a) * 16.5f, dmg, kb, false, col, 11.5f * aoe, life = 3.0f, isBoomerang = true)
                 )
@@ -167,7 +175,7 @@ internal fun GameEngine.executeHeroAbility() {
                 }
             }
             for (off in listOf(-0.22f, 0f, 0.22f)) {
-                val a = playerFacing + off
+                val a = aimHeading + off
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 23f, cos(a) * 23f, dmg * 0.95f, 9f * kbMult, false, col, 14f * aoe, life = 1.0f, pierces = true)
                 )
@@ -218,7 +226,7 @@ internal fun GameEngine.executeHeroAbility() {
             val dmg = 26f * dmgMult
             val range = 5.6f * aoe
             for (i in 0 until 6) {
-                val a = playerFacing + i * (2f * PI.toFloat() / 6f)
+                val a = aimHeading + i * (2f * PI.toFloat() / 6f)
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 16.5f, cos(a) * 16.5f, dmg, 6f * kbMult, false, col, 11.5f * aoe, life = 2.8f, isBoomerang = true, burns = true)
                 )
@@ -238,7 +246,7 @@ internal fun GameEngine.executeHeroAbility() {
         HeroType.ARCHER -> {
             val dmg = 20f * dmgMult
             for (i in -3..4) {
-                val a = playerFacing + i * 0.14f
+                val a = aimHeading + i * 0.14f
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 22f, cos(a) * 22f, dmg, 5f * kbMult, false, col, 14f * aoe, life = 0.9f, pierces = true)
                 )
@@ -276,10 +284,10 @@ internal fun GameEngine.executeHeroAbility() {
 
         HeroType.ALCHEMIST -> {
             val dmg = 26f * dmgMult
-            val targets = enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(3)
+            val targets = if (manualAim) emptyList() else enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(3)
             for (i in 0 until 3) {
-                val tx = if (i < targets.size) targets[i].x else playerX + sin(playerFacing + i * 2.1f) * 4.5f
-                val tz = if (i < targets.size) targets[i].z else playerZ + cos(playerFacing + i * 2.1f) * 4.5f
+                val tx = if (i < targets.size) targets[i].x else playerX + sin(aimHeading + (i - 1) * 0.38f) * 5.2f
+                val tz = if (i < targets.size) targets[i].z else playerZ + cos(aimHeading + (i - 1) * 0.38f) * 5.2f
                 val r = 3.8f * aoe
                 rings.add(ShockRing(tx, tz, r, col, 0.55f, 0.55f))
                 spawnParticles(tx, 0.8f, tz, col, 12)
@@ -297,7 +305,7 @@ internal fun GameEngine.executeHeroAbility() {
         HeroType.ROGUE -> {
             val dmg = 24f * dmgMult
             for (i in 0 until 8) {
-                val a = playerFacing + i * (2f * PI.toFloat() / 8f)
+                val a = aimHeading + i * (2f * PI.toFloat() / 8f)
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 21f, cos(a) * 21f, dmg, 5f * kbMult, false, 0xFF38BDF8L, 10.5f * aoe, life = 0.7f, pierces = true)
                 )
@@ -313,7 +321,7 @@ internal fun GameEngine.executeHeroAbility() {
             val dmg = 34f * dmgMult
             val beamRange = 14f * aoe
             for (i in 0 until 6) {
-                val a = playerFacing + i * (2f * PI.toFloat() / 6f)
+                val a = aimHeading + i * (2f * PI.toFloat() / 6f)
                 val ex = playerX + sin(a) * beamRange
                 val ez = playerZ + cos(a) * beamRange
                 bolts.add(LightningBolt(playerX, playerZ, ex, ez, col, 0.30f, 0.30f))
@@ -333,10 +341,10 @@ internal fun GameEngine.executeHeroAbility() {
 
         HeroType.ASTRAL -> {
             val dmg = 42f * dmgMult
-            val targets = enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(4)
+            val targets = if (manualAim) emptyList() else enemies.filter { !it.dead }.sortedBy { hypot(it.x - playerX, it.z - playerZ) }.take(4)
             for (i in 0 until 4) {
-                val tx = if (i < targets.size) targets[i].x else playerX + sin(playerFacing + i * 1.57f) * 5.2f
-                val tz = if (i < targets.size) targets[i].z else playerZ + cos(playerFacing + i * 1.57f) * 5.2f
+                val tx = if (i < targets.size) targets[i].x else playerX + sin(aimHeading + (i - 1.5f) * 0.28f) * (4.0f + i * 1.1f)
+                val tz = if (i < targets.size) targets[i].z else playerZ + cos(aimHeading + (i - 1.5f) * 0.28f) * (4.0f + i * 1.1f)
                 val r = 4.2f * aoe
                 rings.add(ShockRing(tx, tz, r, col, 0.48f, 0.48f))
                 spawnParticles(tx, 1.2f, tz, 0xFFFEF08AL, 14)
@@ -370,7 +378,7 @@ internal fun GameEngine.executeHeroAbility() {
         HeroType.SHINOBI -> {
             val dmg = 20f * dmgMult
             for (i in 0 until 14) {
-                val a = playerFacing + i * (2f * PI.toFloat() / 14f)
+                val a = aimHeading + i * (2f * PI.toFloat() / 14f)
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 20f, cos(a) * 20f, dmg, 4f * kbMult, false, col, 12f * aoe, life = 0.85f, pierces = true)
                 )
@@ -402,7 +410,7 @@ internal fun GameEngine.executeHeroAbility() {
         HeroType.CORSAIR -> {
             val dmg = 38f * dmgMult
             for (i in -2..2) {
-                val a = playerFacing + i * 0.22f
+                val a = aimHeading + i * 0.22f
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 14f, cos(a) * 14f, dmg, 14f * kbMult, false, col, 12.5f * aoe, isFireball = true)
                 )
@@ -415,7 +423,7 @@ internal fun GameEngine.executeHeroAbility() {
         HeroType.SAMURAI -> {
             val dmg = 32f * dmgMult
             for (i in -2..3) {
-                val a = playerFacing + (i - 0.5f) * 0.20f
+                val a = aimHeading + (i - 0.5f) * 0.20f
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 23f, cos(a) * 23f, dmg, 9f * kbMult, false, col, 10.5f * aoe, life = 0.65f, pierces = true)
                 )
@@ -486,7 +494,7 @@ internal fun GameEngine.executeHeroAbility() {
             val dmg = 28f * dmgMult
             shield = min(stats.maxShield + 1, shield + 1)
             for (i in 0 until 8) {
-                val a = playerFacing + i * (2f * PI.toFloat() / 8f)
+                val a = aimHeading + i * (2f * PI.toFloat() / 8f)
                 projectiles.add(
                     Projectile(playerX, playerZ, sin(a) * 20f, cos(a) * 20f, dmg, 7f * kbMult, false, col, 13f * aoe, life = 1.0f, pierces = true, chills = true)
                 )

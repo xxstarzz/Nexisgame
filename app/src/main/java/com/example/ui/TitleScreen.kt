@@ -56,6 +56,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
@@ -167,6 +169,8 @@ fun TitleScreen(
     discordStatus: String? = null,
     discordAppId: String = "",
     onSaveDiscordAppId: ((String) -> Unit)? = null,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
 ) {
     var activeArea by remember { mutableIntStateOf(0) } // 0 = Play Area, 1 = Shop Area
     var shopTab by remember { mutableIntStateOf(0) }    // 0=Loot Box, 1=Champions, 2=Weapons, 3=Relics, 4=Upgrades, 5=Trophies
@@ -287,6 +291,8 @@ fun TitleScreen(
                             records = records,
                             soundEnabled = soundEnabled,
                             musicEnabled = musicEnabled,
+                            isFullscreen = isFullscreen,
+                            onToggleFullscreen = onToggleFullscreen,
                             onToggleSound = onToggleSound,
                             onToggleMusic = onToggleMusic,
                             onOpenSettings = { showSettingsDialog = true },
@@ -322,6 +328,7 @@ fun TitleScreen(
                                 isLandscape = isLandscape,
                                 isNarrow = isNarrow,
                                 isShort = isShort,
+                                isPcMode = records.controlMode == "pc",
                                 onSelectDifficulty = onSelectDifficulty,
                                 onOpenPicker = { showChampionPicker = true },
                                 onWatchBattleVideo = { showFullscreenVideo = true },
@@ -424,6 +431,8 @@ fun TitleScreen(
                 discordStatus = discordStatus,
                 discordAppId = discordAppId,
                 onSaveDiscordAppId = onSaveDiscordAppId,
+                isFullscreen = isFullscreen,
+                onToggleFullscreen = onToggleFullscreen,
                 onDismiss = { showSettingsDialog = false },
             )
         }
@@ -487,6 +496,7 @@ private fun PlayAreaContent(
     isLandscape: Boolean,
     isNarrow: Boolean,
     isShort: Boolean,
+    isPcMode: Boolean = false,
     onSelectDifficulty: (Difficulty) -> Unit,
     onOpenPicker: () -> Unit,
     onWatchBattleVideo: () -> Unit = {},
@@ -544,12 +554,13 @@ private fun PlayAreaContent(
                         upgradeLevel = heroUpgradeLevel,
                         ownedCount = ownedCount,
                         isCompact = true,
+                        isPcMode = isPcMode,
                         onClick = onOpenPicker,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
                 PlayHeroButton(
-                    text = stringResource(R.string.action_play),
+                    text = if (isPcMode) "${stringResource(R.string.action_play)} [ENTER]" else stringResource(R.string.action_play),
                     onClick = onOpenPicker,
                     height = 58.dp,
                     modifier = Modifier.fillMaxWidth(),
@@ -589,6 +600,7 @@ private fun PlayAreaContent(
                     upgradeLevel = heroUpgradeLevel,
                     ownedCount = ownedCount,
                     isCompact = isShort,
+                    isPcMode = isPcMode,
                     onClick = onOpenPicker,
                 )
             }
@@ -602,7 +614,7 @@ private fun PlayAreaContent(
                 ) {
                     DifficultyBar(difficulty = difficulty, onSelectDifficulty = onSelectDifficulty)
                     PlayHeroButton(
-                        text = stringResource(R.string.action_play),
+                        text = if (isPcMode) "${stringResource(R.string.action_play)} [ENTER]" else stringResource(R.string.action_play),
                         onClick = onOpenPicker,
                         height = if (isShort) 54.dp else 62.dp,
                         modifier = Modifier.fillMaxWidth(),
@@ -926,6 +938,7 @@ private fun SelectedChampionStageCard(
     upgradeLevel: Int,
     ownedCount: Int,
     isCompact: Boolean,
+    isPcMode: Boolean = false,
     onClick: () -> Unit,
 ) {
     val upgStats = GameCatalog.heroUpgradedStats(hero, upgradeLevel)
@@ -1212,7 +1225,7 @@ private fun SelectedChampionStageCard(
             ) {
                 Icon(Icons.Rounded.SwapHoriz, null, tint = NexiCyan.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
                 Text(
-                    text = "TAP TO SWITCH • $ownedCount OWNED",
+                    text = if (isPcMode) "CLICK TO SWITCH • $ownedCount OWNED" else "TAP TO SWITCH • $ownedCount OWNED",
                     color = NexiCyan.copy(alpha = 0.88f),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
@@ -1475,6 +1488,8 @@ private fun TopStatusAndAudioRow(
     records: PlayerRecords,
     soundEnabled: Boolean,
     musicEnabled: Boolean,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
     onOpenSettings: () -> Unit = {},
@@ -1501,6 +1516,16 @@ private fun TopStatusAndAudioRow(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (onToggleFullscreen != null) {
+                TopGlassActionIcon(
+                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = if (isFullscreen) "Exit Fullscreen (F11)" else "Fullscreen (F11)",
+                    tint = if (isFullscreen) AmberGold else NexiCyan,
+                    active = isFullscreen,
+                    tag = "title_fullscreen_toggle",
+                    onClick = onToggleFullscreen,
+                )
+            }
             TopGlassActionIcon(
                 icon = Icons.Rounded.Settings,
                 contentDescription = "Game Settings",

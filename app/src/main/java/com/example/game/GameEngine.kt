@@ -103,6 +103,11 @@ class GameEngine(
     var joystickFixed = false
     var autoAim = true
 
+    // PC mouse cursor aiming state (updated from ArenaCanvas + desktop pointer events)
+    var mouseAimActive = false
+    var mouseAimAngle = 0f
+    var manualAimHeld = false
+
     // Wave / Tower Floor & progression
     var wave = 1
     var waveTime = 60f
@@ -406,6 +411,14 @@ class GameEngine(
         showToast("♫ $name")
     }
 
+    fun toggleAutoAim(): Boolean {
+        autoAim = !autoAim
+        soundEngine.play(SoundEngine.Sfx.CLICK, 0.45f)
+        showToast(if (autoAim) "AIM: SMART AUTO (LMB OVERRIDES)" else "AIM: FULL MOUSE CURSOR")
+        pushHudSnapshot()
+        return autoAim
+    }
+
     fun showToast(msg: String) {
         toastMessage = msg
         toastTimer = 2.0f
@@ -516,6 +529,7 @@ class GameEngine(
         runRecorded = false
         moveInputX = 0f
         moveInputZ = 0f
+        manualAimHeld = false
         draftChoices = emptyList()
         shopOffers = emptyList()
         shopItemPurchases.clear()
@@ -708,6 +722,9 @@ class GameEngine(
         if (mag > 0.1f) {
             dashDirX = moveInputX / mag
             dashDirZ = moveInputZ / mag
+        } else if (mouseAimActive && (!autoAim || manualAimHeld)) {
+            dashDirX = sin(mouseAimAngle)
+            dashDirZ = cos(mouseAimAngle)
         } else {
             dashDirX = sin(playerFacing)
             dashDirZ = cos(playerFacing)
@@ -744,7 +761,8 @@ class GameEngine(
         if (screen != GameScreen.PLAYING || slamCd > 0f) return
         slamCd = hero.abilityCd * stats.slamCdMult * effectiveCdMult()
         playerSlamAnim = 1f
-        triggerHeroAction(HeroAction.ABILITY, playerFacing, 1.0f, hero.abilityColorHex)
+        val aimHeading = if (mouseAimActive && (!autoAim || manualAimHeld)) mouseAimAngle else playerFacing
+        triggerHeroAction(HeroAction.ABILITY, aimHeading, 1.0f, hero.abilityColorHex)
         val aoe = effectiveAoe()
         val dmgMult = effectiveDmgMult()
         val kbMult = effectiveKnockback()
@@ -772,6 +790,7 @@ class GameEngine(
         if (screen == GameScreen.PLAYING) {
             moveInputX = 0f
             moveInputZ = 0f
+            manualAimHeld = false
             soundEngine.isPlayingMusic = false
             screen = GameScreen.PAUSED
             pushHudSnapshot()
@@ -789,6 +808,8 @@ class GameEngine(
     fun returnToTitle() {
         moveInputX = 0f
         moveInputZ = 0f
+        manualAimHeld = false
+        mouseAimActive = false
         soundEngine.isPlayingMusic = false
         screen = GameScreen.TITLE
         pushHudSnapshot()

@@ -440,7 +440,7 @@ fun LootBoxOverlay(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Tap to reveal",
+                    text = "Click or tap to reveal",
                     color = CreamMuted.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 )

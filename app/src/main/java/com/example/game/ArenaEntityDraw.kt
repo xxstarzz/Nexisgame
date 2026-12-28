@@ -797,17 +797,51 @@ internal fun DrawScope.drawEnemyEntity(
 ) {
     val scaleMul = if (e.isElite && !e.isBoss) 1.24f else 1f
     val r = e.def.radius * u * scaleMul
-    val atkWave = sin(e.attackAnim * PI.toFloat())
+    val spawn = e.spawnAnim.coerceIn(0f, 1f)
+    val spawnProgress = 1f - spawn
+    val spawnScale = if (spawn > 0.01f) {
+        (0.28f + 0.72f * spawnProgress + sin(spawnProgress * PI.toFloat()) * 0.22f).coerceIn(0.24f, 1.18f)
+    } else 1f
+    val hurtWave = sin(e.hurtAnim.coerceIn(0f, 1f) * PI.toFloat())
+    val atkWave = sin(e.attackAnim.coerceIn(0f, 1f) * PI.toFloat())
+    val windup = e.windupAnim.coerceIn(0f, 1f)
     val climbLiftPx = e.climbY * u * 0.94f
-    val moveHop = abs(sin(e.walkPhase)) * u * 0.13f * e.moveRatio.coerceAtMost(1.2f)
-    val lungeX = sin(e.facing) * atkWave * r * 0.45f
-    val lungeY = cos(e.facing) * atkWave * r * 0.28f
+    val isAirborne = e.def.id in setOf(
+        "shadow_bat", "blood_bat", "thunder_drone", "ghost_wisp", "neon_wisp",
+        "plasma_orb", "storm_caller", "boss_overlord",
+    )
+    val moveHop = if (isAirborne) 0f else abs(sin(e.walkPhase)) * u * 0.14f * e.moveRatio.coerceAtMost(1.2f)
+    val windupPullX = -sin(e.facing) * windup * r * 0.16f
+    val windupPullY = -cos(e.facing) * windup * r * 0.10f
+    val lungeX = sin(e.facing) * atkWave * r * 0.48f + e.hurtDirX * hurtWave * r * 0.18f + windupPullX
+    val lungeY = cos(e.facing) * atkWave * r * 0.30f + e.hurtDirZ * hurtWave * r * 0.10f + windupPullY
     val drawSx = sx + lungeX
     val drawSy = sy + lungeY - climbLiftPx
-    val y = drawSy - r * 0.58f - moveHop
+    val y = drawSy - r * 0.58f - moveHop + (1f - spawnScale).coerceAtLeast(0f) * r * 0.45f
     val base = if (e.flash > 0f) Color.White else Color(e.def.bodyHex)
     val dark = if (e.flash > 0f) Color(0xFFE2E8F0) else base.shade(0.62f)
     val light = if (e.flash > 0f) Color.White else base.tint(0.35f)
+
+    // Spawn emerge portal ring on ground
+    if (spawn > 0.04f) {
+        val ringCol = when {
+            e.isBoss -> Color(0xFFFF4D6D)
+            e.isElite -> e.eliteTrait?.colorHex?.let { Color(it) } ?: Color(0xFFFACC15)
+            else -> Color(e.def.bodyHex).tint(0.35f)
+        }
+        val ringScale = 0.55f + spawnProgress * 0.85f
+        drawOval(
+            color = ringCol.copy(alpha = spawn * 0.24f),
+            topLeft = Offset(sx - r * 1.25f * ringScale, sy - r * 0.35f * ringScale),
+            size = Size(r * 2.50f * ringScale, r * 0.70f * ringScale),
+        )
+        drawOval(
+            color = ringCol.copy(alpha = spawn * 0.85f),
+            topLeft = Offset(sx - r * 1.25f * ringScale, sy - r * 0.35f * ringScale),
+            size = Size(r * 2.50f * ringScale, r * 0.70f * ringScale),
+            style = Stroke(width = 2.6f),
+        )
+    }
 
     // Elite danger aura ring + back-half of 3D orbiting runic nodes
     if (e.isElite && !e.isBoss) {
@@ -859,56 +893,109 @@ internal fun DrawScope.drawEnemyEntity(
     }
 
     // Sharper windup telegraph glow ring when mob is about to fire or slam
-    if (e.windupAnim > 0.08f) {
+    if (windup > 0.08f) {
         val warnCol = if (e.def.ranged) Color(0xFFFDE047) else Color(0xFFFF4D6D)
-        val charge = e.windupAnim.coerceIn(0f, 1f)
-        val outerR = r * (1.02f + (1f - charge) * 0.42f)
+        val outerR = r * (1.02f + (1f - windup) * 0.42f)
         drawCircle(
-            color = warnCol.copy(alpha = charge * 0.22f),
-            radius = r * (0.95f * charge + 0.25f),
+            color = warnCol.copy(alpha = windup * 0.22f),
+            radius = r * (0.95f * windup + 0.25f),
             center = Offset(drawSx, y),
         )
         drawCircle(
-            color = warnCol.copy(alpha = (0.35f + charge * 0.60f).coerceAtMost(0.95f)),
+            color = warnCol.copy(alpha = (0.35f + windup * 0.60f).coerceAtMost(0.95f)),
             radius = outerR,
             center = Offset(drawSx, y),
-            style = Stroke(width = 2.6f + charge * 2.2f),
+            style = Stroke(width = 2.6f + windup * 2.2f),
         )
-        if (e.def.ranged && charge > 0.45f) {
+        if (e.def.ranged && windup > 0.42f) {
+            val aimTipX = drawSx + sin(e.facing) * r * 0.75f
+            val aimTipY = y - r * 0.15f + cos(e.facing) * r * 0.35f
             drawCircle(
-                color = Color(0xFFFEF08A).copy(alpha = charge),
-                radius = (r * 0.16f).coerceAtLeast(3.5f),
-                center = Offset(drawSx, y - r * 1.18f),
+                color = Color(0xFFFEF08A).copy(alpha = windup * 0.85f),
+                radius = (r * 0.18f * windup).coerceAtLeast(3.5f),
+                center = Offset(aimTipX, aimTipY),
             )
             drawCircle(
                 color = Ink,
-                radius = (r * 0.16f).coerceAtLeast(3.5f),
-                center = Offset(drawSx, y - r * 1.18f),
+                radius = (r * 0.18f * windup).coerceAtLeast(3.5f),
+                center = Offset(aimTipX, aimTipY),
                 style = Stroke(1.3f),
             )
         }
     }
 
     // Foreshortened directional SE 2.5D contact shadow (sits on ground or on top of climbed wall)
-    val hopShrink = (1f - moveHop / (u * 0.9f)).coerceIn(0.72f, 1f)
+    val hopShrink = ((1f - moveHop / (u * 0.9f)) * spawnScale.coerceAtMost(1f)).coerceIn(0.45f, 1f)
     drawOval(
         color = Color(0xFF060A1B).copy(alpha = if (e.isClimbing) 0.46f else 0.36f * hopShrink),
         topLeft = Offset(drawSx - r * 0.94f * hopShrink + r * 0.14f, drawSy - r * 0.14f + r * 0.06f),
         size = Size(r * 1.92f * hopShrink, r * 0.48f * hopShrink),
     )
 
-    // Dynamic lean, climbing scramble wobble, & squash-stretch for running, climbing, and attacking
-    val moveLean = sin(e.facing) * 7f * e.moveRatio.coerceAtMost(1.1f)
+    // Dynamic lean, hit-recoil tilt, climbing scramble wobble, & squash-stretch
+    val moveLean = if (isAirborne) {
+        sin(e.facing) * 16f * e.moveRatio.coerceAtMost(1.2f)
+    } else {
+        sin(e.facing) * (8f + 5f * e.moveRatio.coerceAtMost(1.2f)) * e.moveRatio.coerceAtMost(1.1f)
+    }
     val climbWobble = if (e.isClimbing) sin(e.walkPhase * 1.4f) * 9.5f else 0f
-    val atkLean = sin(e.facing) * atkWave * 14f
-    val stretchY = 1f - e.windupAnim * 0.14f + atkWave * 0.12f + e.moveRatio * sin(e.walkPhase * 2f) * 0.05f + if (e.isClimbing) 0.06f else 0f
-    val stretchX = (1f / stretchY).coerceIn(0.86f, 1.18f)
+    val atkLean = sin(e.facing) * atkWave * 15f - sin(e.facing) * windup * 9f
+    val hurtLean = e.hurtDirX * hurtWave * 16f
+    val idleBreath = (1f - e.moveRatio.coerceIn(0f, 1f)) * sin(worldTime * 3.8f + e.id) * 0.032f
+    val stretchY = (1f - windup * 0.15f + atkWave * 0.13f - hurtWave * 0.14f + idleBreath +
+        (if (isAirborne) 0f else e.moveRatio * sin(e.walkPhase * 2f) * 0.055f) + if (e.isClimbing) 0.06f else 0f).coerceIn(0.76f, 1.24f)
+    val stretchX = (1f / stretchY).coerceIn(0.84f, 1.24f)
 
     withTransform({
-        rotate(moveLean + atkLean + climbWobble, Offset(drawSx, y))
-        scale(stretchX, stretchY, Offset(drawSx, y))
+        rotate(moveLean + atkLean + hurtLean + climbWobble, Offset(drawSx, y))
+        scale(stretchX * spawnScale, stretchY * spawnScale, Offset(drawSx, drawSy))
     }) {
         drawDetailedMobBody(e, drawSx, drawSy, y, r, base, dark, light, worldTime)
+    }
+
+    // Animated elemental status particles orbiting afflicted monsters
+    if (e.fireTimer > 0f || e.poisonTimer > 0f || e.shockTimer > 0f || e.voidTimer > 0f) {
+        if (e.fireTimer > 0f) {
+            for (k in 0..2) {
+                val t = (worldTime * 3.2f + k * 0.33f + e.id * 0.19f) % 1f
+                val fx = drawSx + sin(worldTime * 6f + k * 2.1f) * r * 0.65f
+                val fy = y + r * 0.45f - t * r * 1.45f
+                drawCircle(
+                    color = (if (k % 2 == 0) Color(0xFFFF6B35) else Color(0xFFFDE047)).copy(alpha = (1f - t) * 0.88f),
+                    radius = (r * 0.14f * (1f - t * 0.5f)).coerceAtLeast(2.4f),
+                    center = Offset(fx, fy),
+                )
+            }
+        }
+        if (e.poisonTimer > 0f) {
+            for (k in 0..1) {
+                val t = (worldTime * 2.2f + k * 0.5f + e.id * 0.31f) % 1f
+                val px = drawSx + cos(worldTime * 4f + k * 3.1f) * r * 0.60f
+                val py = y + r * 0.35f - t * r * 1.2f
+                drawCircle(
+                    color = Color(0xFFA3E635).copy(alpha = (1f - t) * 0.82f),
+                    radius = (r * 0.12f).coerceAtLeast(2.2f),
+                    center = Offset(px, py),
+                )
+            }
+        }
+        if (e.shockTimer > 0f) {
+            val za = worldTime * 15f + e.id
+            val zx1 = drawSx + cos(za) * r * 0.95f
+            val zy1 = y + sin(za) * r * 0.55f
+            val zx2 = drawSx + cos(za + 1.1f) * r * 1.05f
+            val zy2 = y + sin(za + 1.1f) * r * 0.60f
+            drawLine(Color(0xFFFACC15), Offset(zx1, zy1), Offset(drawSx, y - r * 0.1f), 2.2f, StrokeCap.Round)
+            drawLine(Color(0xFFFEF08A), Offset(drawSx, y - r * 0.1f), Offset(zx2, zy2), 2.0f, StrokeCap.Round)
+        }
+        if (e.voidTimer > 0f) {
+            val va = -worldTime * 4.5f + e.id
+            drawCircle(
+                color = Color(0xFFA855F7).copy(alpha = 0.72f),
+                radius = (r * 0.14f).coerceAtLeast(2.6f),
+                center = Offset(drawSx + cos(va) * r * 0.88f, y + sin(va) * r * 0.42f),
+            )
+        }
     }
 
     // Front-half of 3D orbiting elite runic nodes (passing cleanly IN FRONT of enemy!)

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,12 +71,37 @@ import com.example.ui.theme.SurfacePlum
 import com.example.ui.theme.SurfacePlumElevated
 
 @Composable
+private fun KeyCapBadge(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(5.dp),
+        color = InkDark.copy(alpha = 0.90f),
+        border = BorderStroke(1.dp, NexiCyan.copy(alpha = 0.72f)),
+        modifier = modifier,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = NexiCyan,
+            ),
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+        )
+    }
+}
+
+@Composable
 fun DraftOverlay(
     title: String,
     subtitle: String,
     choices: List<UpgradeCard>,
     accent: Color,
     onPick: (UpgradeCard) -> Unit,
+    showKeyHints: Boolean = false,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -97,7 +125,12 @@ fun DraftOverlay(
         ) {
             Text(text = title, color = accent, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(2.dp))
-            Text(text = subtitle, color = CreamMuted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Text(
+                text = if (showKeyHints) "$subtitle • Press [1] [2] [3]" else subtitle,
+                color = CreamMuted,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.height(12.dp))
 
             if (isLandscape) {
@@ -106,59 +139,72 @@ fun DraftOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    choices.forEach { card ->
-                        Column(
+                    choices.forEachIndexed { idx, card ->
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("draft_card_${card.id}")
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(SurfacePlumElevated)
                                 .border(2.5.dp, card.rarity.color, RoundedCornerShape(16.dp))
-                                .clickable { onPick(card) }
-                                .padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .clickable { onPick(card) },
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(card.rarity.color.copy(alpha = 0.2f))
-                                    .border(2.dp, card.rarity.color, RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = upgradeIcon(card.iconKey),
-                                    contentDescription = card.title,
-                                    tint = card.rarity.color,
-                                    modifier = Modifier.size(26.dp),
+                            if (showKeyHints && idx < 3) {
+                                KeyCapBadge(
+                                    label = "${idx + 1}",
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(8.dp),
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            RarityPill(card.rarity.label, card.rarity.color)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = card.title,
-                                color = CreamParchment,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = card.subtitle,
-                                color = LimeXp,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(card.rarity.color.copy(alpha = 0.2f))
+                                        .border(2.dp, card.rarity.color, RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = upgradeIcon(card.iconKey),
+                                        contentDescription = card.title,
+                                        tint = card.rarity.color,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                RarityPill(card.rarity.label, card.rarity.color)
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = card.title,
+                                    color = CreamParchment,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = card.subtitle,
+                                    color = LimeXp,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    choices.forEach { card ->
+                    choices.forEachIndexed { idx, card ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -193,6 +239,9 @@ fun DraftOverlay(
                                 ) {
                                     Text(card.title, color = CreamParchment, style = MaterialTheme.typography.titleMedium)
                                     RarityPill(card.rarity.label, card.rarity.color)
+                                    if (showKeyHints && idx < 3) {
+                                        KeyCapBadge(label = "${idx + 1}")
+                                    }
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Text(card.subtitle, color = LimeXp, style = MaterialTheme.typography.bodyMedium)
@@ -221,6 +270,7 @@ fun ShopScreen(
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         val isLandscape = maxWidth > maxHeight
+        val showKeys = hud.controlMode == "pc" || hud.showKeyHints
         if (isLandscape) {
             // Sideways 2-Column Shop Layout
             Row(
@@ -276,16 +326,18 @@ fun ShopScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        hud.shopOffers.chunked(2).forEach { pair ->
+                        hud.shopOffers.chunked(2).forEachIndexed { rowIdx, pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                pair.forEach { offer ->
+                                pair.forEachIndexed { colIdx, offer ->
+                                    val offerIdx = rowIdx * 2 + colIdx
                                     ShopOfferRow(
                                         offer = offer,
                                         hud = hud,
                                         onBuy = onBuy,
+                                        hotkeyNumber = if (showKeys && offerIdx < 6) offerIdx + 1 else null,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -329,7 +381,7 @@ fun ShopScreen(
                     ) {
                         Column {
                             Text(
-                                text = "WEAPONS (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) Tap=Sell",
+                                text = "WEAPONS (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) ${if (hud.controlMode == "pc") "Click=Sell" else "Tap=Sell"}",
                                 color = CreamMuted,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             )
@@ -390,7 +442,7 @@ fun ShopScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ComicButton(
-                            text = "REROLL (${hud.rerollCost})",
+                            text = if (showKeys) "[R] REROLL (${hud.rerollCost})" else "REROLL (${hud.rerollCost})",
                             onClick = onReroll,
                             enabled = hud.gold >= hud.rerollCost,
                             icon = Icons.Rounded.Refresh,
@@ -401,7 +453,7 @@ fun ShopScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         ComicButton(
-                            text = stringResource(R.string.action_next_wave),
+                            text = if (showKeys) "${stringResource(R.string.action_next_wave)} [ENTER]" else stringResource(R.string.action_next_wave),
                             onClick = onNextWave,
                             icon = Icons.Rounded.PlayArrow,
                             containerColor = LimeXp,
@@ -482,11 +534,21 @@ fun ShopScreen(
                         MiniStat("CRIT", "${(hud.stats.critChance * 100).toInt()}%")
                         MiniStat("SHD", "${hud.stats.maxShield}")
                     }
-                    hud.shopOffers.forEach { offer ->
-                        ShopOfferRow(offer = offer, hud = hud, onBuy = onBuy, modifier = Modifier.fillMaxWidth())
+                    hud.shopOffers.forEachIndexed { idx, offer ->
+                        ShopOfferRow(
+                            offer = offer,
+                            hud = hud,
+                            onBuy = onBuy,
+                            hotkeyNumber = if (showKeys && idx < 6) idx + 1 else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("EQUIPPED (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) — Tap to Sell", color = CreamMuted, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        "EQUIPPED (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) — ${if (hud.controlMode == "pc") "Click to Sell" else "Tap to Sell"}",
+                        color = CreamMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -557,7 +619,7 @@ fun ShopScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ComicButton(
-                        text = "REROLL (${hud.rerollCost})",
+                        text = if (showKeys) "[R] REROLL (${hud.rerollCost})" else "REROLL (${hud.rerollCost})",
                         onClick = onReroll,
                         enabled = hud.gold >= hud.rerollCost,
                         icon = Icons.Rounded.Refresh,
@@ -567,7 +629,7 @@ fun ShopScreen(
                         modifier = Modifier.weight(1f),
                     )
                     ComicButton(
-                        text = stringResource(R.string.action_next_wave),
+                        text = if (showKeys) "${stringResource(R.string.action_next_wave)} [ENTER]" else stringResource(R.string.action_next_wave),
                         onClick = onNextWave,
                         icon = Icons.Rounded.PlayArrow,
                         containerColor = LimeXp,
@@ -587,6 +649,7 @@ private fun ShopOfferRow(
     hud: HudSnapshot,
     onBuy: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    hotkeyNumber: Int? = null,
 ) {
     val canAfford = !offer.purchased && hud.gold >= offer.price
     val isWeapon = offer is ShopOffer.WeaponOffer
@@ -726,6 +789,11 @@ private fun ShopOfferRow(
 
         Spacer(Modifier.width(6.dp))
 
+        if (hotkeyNumber != null && !offer.purchased) {
+            KeyCapBadge(label = "$hotkeyNumber")
+            Spacer(Modifier.width(6.dp))
+        }
+
         ComicButton(
             text = when {
                 offer.purchased -> "OWNED"
@@ -808,8 +876,9 @@ fun PauseOverlay(
                     }
                 }
             }
+            val showKeys = hud.controlMode == "pc" || hud.showKeyHints
             ComicButton(
-                text = stringResource(R.string.action_resume),
+                text = if (showKeys) "${stringResource(R.string.action_resume)} [ESC]" else stringResource(R.string.action_resume),
                 onClick = onResume,
                 icon = Icons.Rounded.PlayArrow,
                 containerColor = LimeXp,
@@ -830,7 +899,7 @@ fun PauseOverlay(
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ComicButton(
-                    text = stringResource(R.string.action_retry),
+                    text = if (showKeys) "${stringResource(R.string.action_retry)} [R]" else stringResource(R.string.action_retry),
                     onClick = onRestart,
                     icon = Icons.Rounded.Replay,
                     containerColor = AmberGold,
@@ -840,7 +909,7 @@ fun PauseOverlay(
                     modifier = Modifier.weight(1f),
                 )
                 ComicButton(
-                    text = stringResource(R.string.action_home),
+                    text = if (showKeys) "${stringResource(R.string.action_home)} [H]" else stringResource(R.string.action_home),
                     onClick = onHome,
                     icon = Icons.Rounded.Close,
                     containerColor = SurfacePlumElevated,
@@ -997,9 +1066,10 @@ fun EndRunOverlay(
                     }
                 }
             }
+            val showKeys = hud.controlMode == "pc" || hud.showKeyHints
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ComicButton(
-                    text = stringResource(R.string.action_retry),
+                    text = if (showKeys) "${stringResource(R.string.action_retry)} [R]" else stringResource(R.string.action_retry),
                     onClick = onRetry,
                     icon = Icons.Rounded.Replay,
                     containerColor = AmberGold,
@@ -1009,7 +1079,7 @@ fun EndRunOverlay(
                     modifier = Modifier.weight(1.2f),
                 )
                 ComicButton(
-                    text = stringResource(R.string.action_home),
+                    text = if (showKeys) "${stringResource(R.string.action_home)} [H]" else stringResource(R.string.action_home),
                     onClick = onHome,
                     icon = Icons.Rounded.Close,
                     containerColor = SurfacePlumElevated,

@@ -239,10 +239,12 @@ fun GameEngine.updateWeapons(dt: Float) {
         w.timer -= dt
         val reach = w.type.range * aoe + 2f
         val tgt = nearest
-        w.aimAngle = if (tgt != null && nearestDistSq <= reach * reach) {
-            atan2(tgt.x - playerX, tgt.z - playerZ)
-        } else {
-            playerFacing
+        val manualAim = mouseAimActive && (!autoAim || manualAimHeld)
+        w.aimAngle = when {
+            manualAim -> mouseAimAngle
+            autoAim && tgt != null && nearestDistSq <= reach * reach -> atan2(tgt.x - playerX, tgt.z - playerZ)
+            mouseAimActive -> mouseAimAngle
+            else -> playerFacing
         }
         if (w.timer <= 0f) {
             w.timer = (w.type.cd * w.rarity.cooldownMult / atkSpd).coerceAtLeast(0.12f)
@@ -881,6 +883,9 @@ fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
     if (e.isElite && hasRelic("blood_fang")) finalDmg *= 1.10f
     e.hp -= finalDmg
     e.flash = 0.13f
+    e.hurtAnim = 1f
+    e.hurtDirX = sin(ang)
+    e.hurtDirZ = cos(ang)
     recordDamage(currentDamageSourceKey, finalDmg)
 
     // Elemental reaction check driven by active weapon source
@@ -1208,6 +1213,8 @@ fun GameEngine.updateEnemies(dt: Float) {
             continue
         }
         if (e.flash > 0f) e.flash -= dt
+        if (e.spawnAnim > 0f) e.spawnAnim = (e.spawnAnim - dt * 3.2f).coerceAtLeast(0f)
+        if (e.hurtAnim > 0f) e.hurtAnim = (e.hurtAnim - dt * 5.0f).coerceAtLeast(0f)
         if (e.attackAnim > 0f) e.attackAnim = (e.attackAnim - dt * 3.8f).coerceAtLeast(0f)
         if (e.meleeAnimCd > 0f) e.meleeAnimCd = (e.meleeAnimCd - dt).coerceAtLeast(0f)
         if (e.fireTimer > 0f) e.fireTimer = (e.fireTimer - dt).coerceAtLeast(0f)

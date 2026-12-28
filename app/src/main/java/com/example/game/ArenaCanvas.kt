@@ -628,8 +628,16 @@ fun ArenaCanvas(
             ),
         )
 
-        // Optional subtle PC mouse aim indicator & reticle
+        // PC mouse aim world conversion & tactile targeting reticle
         if (mouseAimScreenPos != null) {
+            val worldDx = (mouseAimScreenPos.x - hx) / u
+            val worldDz = (mouseAimScreenPos.y - hy) / uz
+            if (worldDx * worldDx + worldDz * worldDz > 0.01f) {
+                engine.mouseAimAngle = atan2(worldDx, worldDz)
+                engine.mouseAimActive = true
+            }
+            val manualLocked = !engine.autoAim || engine.manualAimHeld
+            val retColor = if (manualLocked) Color(0xFFFACC15) else Color(0xFF38BDF8)
             val heroTopY = heroDrawY - u * 0.45f
             val adx = mouseAimScreenPos.x - hx
             val ady = mouseAimScreenPos.y - heroTopY
@@ -638,36 +646,46 @@ fun ArenaCanvas(
                 val ux = adx / adist
                 val uy = ady / adist
                 val startR = u * 1.15f
-                val endR = (adist - u * 0.55f).coerceAtMost(u * 3.1f)
+                val endR = (adist - u * 0.55f).coerceAtMost(if (manualLocked) u * 5.2f else u * 3.1f)
                 if (endR > startR) {
                     drawLine(
-                        color = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                        color = retColor.copy(alpha = if (manualLocked) 0.34f else 0.16f),
                         start = Offset(hx + ux * startR, heroTopY + uy * startR),
                         end = Offset(hx + ux * endR, heroTopY + uy * endR),
-                        strokeWidth = 1.4f * ps,
+                        strokeWidth = (if (manualLocked) 2.0f else 1.4f) * ps,
                         cap = StrokeCap.Round,
                     )
                 }
             }
             val mx = mouseAimScreenPos.x
             val my = mouseAimScreenPos.y
-            val cr = 8.5f * ps
+            val cr = (if (manualLocked) 10.5f else 8.5f) * ps
+            if (manualLocked) {
+                drawCircle(
+                    color = retColor.copy(alpha = 0.16f),
+                    radius = cr * 1.35f,
+                    center = mouseAimScreenPos,
+                )
+            }
             drawCircle(
-                color = Color(0xFF38BDF8).copy(alpha = 0.50f),
+                color = retColor.copy(alpha = if (manualLocked) 0.85f else 0.50f),
                 radius = cr,
                 center = mouseAimScreenPos,
-                style = Stroke(width = 1.3f * ps),
+                style = Stroke(width = (if (manualLocked) 1.8f else 1.3f) * ps),
             )
             drawCircle(
-                color = Color(0xFFE0F2FE).copy(alpha = 0.85f),
-                radius = 1.8f * ps,
+                color = if (manualLocked) Color(0xFFFEF08A) else Color(0xFFE0F2FE).copy(alpha = 0.85f),
+                radius = (if (manualLocked) 2.4f else 1.8f) * ps,
                 center = mouseAimScreenPos,
             )
-            val tick = 3.2f * ps
-            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx - cr - tick, my), Offset(mx - cr + tick * 0.45f, my), 1.2f * ps, StrokeCap.Round)
-            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx + cr - tick * 0.45f, my), Offset(mx + cr + tick, my), 1.2f * ps, StrokeCap.Round)
-            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx, my - cr - tick), Offset(mx, my - cr + tick * 0.45f), 1.2f * ps, StrokeCap.Round)
-            drawLine(Color(0xFF7DD3FC).copy(alpha = 0.55f), Offset(mx, my + cr - tick * 0.45f), Offset(mx, my + cr + tick), 1.2f * ps, StrokeCap.Round)
+            val tick = (if (manualLocked) 4.4f else 3.2f) * ps
+            val tickCol = if (manualLocked) Color(0xFFFEF08A).copy(alpha = 0.90f) else Color(0xFF7DD3FC).copy(alpha = 0.55f)
+            drawLine(tickCol, Offset(mx - cr - tick, my), Offset(mx - cr + tick * 0.45f, my), 1.4f * ps, StrokeCap.Round)
+            drawLine(tickCol, Offset(mx + cr - tick * 0.45f, my), Offset(mx + cr + tick, my), 1.4f * ps, StrokeCap.Round)
+            drawLine(tickCol, Offset(mx, my - cr - tick), Offset(mx, my - cr + tick * 0.45f), 1.4f * ps, StrokeCap.Round)
+            drawLine(tickCol, Offset(mx, my + cr - tick * 0.45f), Offset(mx, my + cr + tick), 1.4f * ps, StrokeCap.Round)
+        } else {
+            engine.mouseAimActive = false
         }
 
         // Elite Champion Nameplates (viewport-culled, follows wall-climbing elevation)

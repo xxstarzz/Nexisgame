@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
@@ -91,6 +93,8 @@ fun SettingsDialog(
     discordStatus: String? = null,
     discordAppId: String = "",
     onSaveDiscordAppId: ((String) -> Unit)? = null,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     // Current active tab in settings: "mobile" or "pc"
@@ -170,7 +174,7 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Mode Tabs: [📱 Mobile Settings] vs [💻 PC Settings]
+                // Mode Tabs: [💻 PC Settings] vs [📱 Mobile Settings]
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -178,6 +182,18 @@ fun SettingsDialog(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    // PC Tab (Primary)
+                    SettingsTabButton(
+                        title = "PC Settings",
+                        icon = Icons.Default.Computer,
+                        selected = selectedTab == "pc",
+                        isActiveMode = controlMode == "pc",
+                        testTag = "settings_tab_pc",
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        selectedTab = "pc"
+                    }
+
                     // Mobile Tab
                     SettingsTabButton(
                         title = "Mobile Settings",
@@ -188,18 +204,6 @@ fun SettingsDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         selectedTab = "mobile"
-                    }
-
-                    // PC Tab
-                    SettingsTabButton(
-                        title = "PC Settings",
-                        icon = Icons.Default.Computer,
-                        selected = selectedTab == "pc",
-                        isActiveMode = controlMode == "pc",
-                        testTag = "settings_tab_pc",
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        selectedTab = "pc"
                     }
                 }
 
@@ -233,6 +237,8 @@ fun SettingsDialog(
                         discordStatus = discordStatus,
                         discordAppId = discordAppId,
                         onSaveDiscordAppId = onSaveDiscordAppId,
+                        isFullscreen = isFullscreen,
+                        onToggleFullscreen = onToggleFullscreen,
                         onActivatePcPreset = { onSetControlMode("pc") },
                         onSetShowKeyHints = onSetShowKeyHints,
                         onSetAutoAim = onSetAutoAim,
@@ -445,6 +451,8 @@ private fun PcSettingsContent(
     discordStatus: String? = null,
     discordAppId: String = "",
     onSaveDiscordAppId: ((String) -> Unit)? = null,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
     onActivatePcPreset: () -> Unit,
     onSetShowKeyHints: (Boolean) -> Unit,
     onSetAutoAim: (Boolean) -> Unit,
@@ -460,13 +468,69 @@ private fun PcSettingsContent(
         // Preset Status Card
         ModePresetCard(
             title = "PC Keyboard & Mouse Mode",
-            description = "Enables physical keyboard input (WASD / Arrows, Space, Shift, E, Esc) and on-screen key shortcut hints.",
+            description = "Full keyboard + cursor controls: WASD movement, Mouse cursor aiming (Hold LMB to lock aim), RMB ability, Space Dash, Scroll zoom, and keycap hints.",
             isActive = isPcActive,
             activeButtonLabel = "ACTIVE PC MODE",
             inactiveButtonLabel = "SET AS ACTIVE MODE",
             testTag = "activate_pc_preset",
             onActivate = onActivatePcPreset
         )
+
+        if (onToggleFullscreen != null) {
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = null,
+                            tint = Color(0xFF00E5FF),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Display Mode [F11]",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            )
+                            Text(
+                                text = if (isFullscreen) "Fullscreen borderless arena" else "Windowed (1280x720+ resizable)",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = Color(0xFFB0BEC5),
+                                    fontSize = 11.sp
+                                )
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("toggle_fullscreen_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFullscreen) Color(0xFF1E3A8A) else Color(0xFF00E5FF),
+                            contentColor = if (isFullscreen) Color.White else Color.Black
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = if (isFullscreen) "WINDOWED" else "FULLSCREEN",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+            }
+        }
 
         if (onSaveDiscordAppId != null) {
             DiscordRichPresenceCard(
@@ -498,7 +562,7 @@ private fun PcSettingsContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "PC Keybindings Reference",
+                        text = "PC Keybindings & Mouse Reference",
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -508,9 +572,14 @@ private fun PcSettingsContent(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                KeyBindingRow(action = "Move Hero", keys = listOf("W", "A", "S", "D", "Arrow Keys"))
+                KeyBindingRow(action = "Move Hero", keys = listOf("W A S D", "Arrows"))
+                KeyBindingRow(action = "Cursor Aim / Lock", keys = listOf("Mouse", "Hold LMB"))
+                KeyBindingRow(action = "Hero Ability (Slam)", keys = listOf("RMB", "E", "F", "Q"))
                 KeyBindingRow(action = "Dash / Evade", keys = listOf("SPACE", "Shift"))
-                KeyBindingRow(action = "Hero Ability (Slam)", keys = listOf("E", "F", "Enter"))
+                KeyBindingRow(action = "Toggle Auto / Mouse Aim", keys = listOf("K"))
+                KeyBindingRow(action = "Camera Zoom / Reset", keys = listOf("Scroll", "=", "-", "0 / MMB"))
+                KeyBindingRow(action = "Minimap / Fullscreen", keys = listOf("TAB", "F11"))
+                KeyBindingRow(action = "Draft & Shop Hotkeys", keys = listOf("1-6", "R", "ENTER"))
                 KeyBindingRow(action = "Pause / Resume", keys = listOf("ESC", "P"))
             }
         }
@@ -542,7 +611,7 @@ private fun PcSettingsContent(
                             )
                         )
                         Text(
-                            text = "Show [SPACE], [E], [ESC] labels on HUD buttons",
+                            text = "Show [SPACE], [E], [TAB], [1-6] keycap badges",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = Color(0xFFB0BEC5),
                                 fontSize = 11.sp
@@ -583,14 +652,14 @@ private fun PcSettingsContent(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Smart Target Auto-Aim",
+                            text = "Smart Auto-Aim [K]",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         )
                         Text(
-                            text = if (autoAim) "Weapons auto-target nearest high-threat mob" else "Directional firing only",
+                            text = if (autoAim) "Locks nearest foe automatically (Hold LMB for cursor aim)" else "Full mouse cursor aiming (weapons & abilities follow reticle)",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = Color(0xFFB0BEC5),
                                 fontSize = 11.sp
@@ -625,7 +694,7 @@ private fun PcSettingsContent(
 
         // PC Gameplay Hint
         HintCard(
-            text = "PC Tip: Connect any standard physical keyboard or Bluetooth gaming controller to glide around the arena with WASD and trigger instant abilities with SPACE and E."
+            text = "PC Pro Tip: Move with WASD while aiming with your mouse. Even with Smart Auto-Aim enabled, holding Left Click locks your shots onto the cursor — and pressing K switches to full cursor aiming anytime."
         )
     }
 }

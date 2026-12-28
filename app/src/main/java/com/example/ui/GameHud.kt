@@ -151,25 +151,47 @@ fun GameHud(
                 )
             }
         } else if (hud.controlMode == "pc" || hud.showKeyHints) {
-            // Subtle PC movement prompt in bottom-left
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Black.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.4f)),
+            // Compact PC keyboard & mouse bar + live aiming mode badge
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = 16.dp)
+                    .padding(start = 16.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "MOVE: [W][A][S][D] / ARROWS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF80D8FF)
-                    ),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f)),
+                ) {
+                    Text(
+                        text = "WASD Move • LMB Aim • RMB Ability • SCROLL Zoom",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF80D8FF)
+                        ),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                val aimColor = if (hud.autoAim) LimeXp else AmberGold
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, aimColor.copy(alpha = 0.7f)),
+                ) {
+                    Text(
+                        text = if (hud.autoAim) "AIM: AUTO [K]" else "AIM: MOUSE [K]",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = aimColor
+                        ),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
@@ -230,7 +252,30 @@ fun GameHud(
                             onToggleSound = onToggleSound,
                             onPause = onPause,
                         )
-                        minimapContent(Modifier.size(if (isShort) 68.dp else 80.dp))
+                        Box {
+                            minimapContent(Modifier.size(if (isShort) 68.dp else 80.dp))
+                            if (hud.controlMode == "pc" || hud.showKeyHints) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color.Black.copy(alpha = 0.85f),
+                                    border = BorderStroke(0.8.dp, Color(0xFF80D8FF).copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(2.dp),
+                                ) {
+                                    Text(
+                                        text = "TAB",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            fontSize = 7.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF80D8FF)
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } else {
